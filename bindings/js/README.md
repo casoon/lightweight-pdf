@@ -41,7 +41,18 @@ writeFileSync("invoice.pdf", bytes);
 exactly what the Rust side accepts. See the main repo's README for the
 full element catalog (tables, images, themes, table of contents, ...).
 
-## Diagnostics and font registration
+## Templates and diagnostics
+
+```ts
+import { renderTemplate, renderWithDiagnostics } from "@casoon/lightweight-pdf";
+
+// {{placeholders}} and $each in a bare document, resolved against data
+const pdf = await renderTemplate(template, { customer: "ACME" }, { allowMissing: false });
+
+const { bytes, warnings } = await renderWithDiagnostics(document);
+```
+
+## Font registration
 
 ```ts
 import { LightweightPdf } from "@casoon/lightweight-pdf";
@@ -51,9 +62,6 @@ const renderer = LightweightPdf.withDefaultFonts(); // bundled Source Sans 3
 // Source Sans 3 Medium is not bundled in this package; register it yourself if needed:
 // renderer.registerFont("sans-medium", mediumFontBytes);
 
-const result = renderer.renderWithDiagnostics(JSON.stringify({ schema_version: 1, document }));
-result.bytes; // Uint8Array
-result.warnings; // structured array, e.g. [{ page: 1, kind: "text_clipped", hint: "..." }]
 ```
 
 ## Building from source

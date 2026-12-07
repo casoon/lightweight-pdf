@@ -10,9 +10,15 @@ target on every run.
 ## The JavaScript package
 
 `bindings/js` is the `@casoon/lightweight-pdf` package: the Rust engine compiled with
-`wasm-bindgen` (features `wasm`, `default-fonts`, `compress`), for Node.js and edge runtimes such
-as Cloudflare Workers, with no native dependencies. It is not on the npm registry at the time of
-writing – build it from the repository:
+`wasm-bindgen` (features `wasm`, `default-fonts`, `compress`, `png`, `pdf-a`), for Node.js and edge runtimes such
+as Cloudflare Workers, with no native dependencies. Install it from npm:
+
+```sh
+npm install @casoon/lightweight-pdf
+```
+
+Building from the repository is only needed for development or for your own feature
+combination:
 
 ```sh
 cd bindings/js
@@ -99,8 +105,9 @@ links that carry the JSON in the URL fragment. See its README to run it.
 
 Measured, not estimated:
 
-- **WASM module** (`wasm` + `default-fonts` + `compress`, as shipped in the package):
-  1252.95 KiB raw, 590.37 KiB gzip, from `wrangler deploy --dry-run`'s upload-size report.
+- **WASM module** (`wasm` + `default-fonts` + `compress`, without `png` and `pdf-a`):
+  1252.95 KiB raw, 590.37 KiB gzip, from `wrangler deploy --dry-run`'s upload-size report. The
+  package also contains `png` and `pdf-a`, which add roughly 48 KB gzip (`wasm-opt -Oz`, `gzip -9`).
 - **Worker timings** in a local `wrangler dev` (the `workerd` runtime, not the actual edge): cold
   start with the first render ~34–47 ms, warm renders ~11–25 ms including HTTP overhead.
 - **Native render time**: about 4 ms per document for the invoice, offer and report demos (release

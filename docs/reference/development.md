@@ -61,5 +61,10 @@ cargo publish -p lightweight-pdf-cli      # needs lightweight-pdf
 cargo publish -p lightweight-pdf-testing
 ```
 
+The same order is automated by `.github/workflows/release-crates.yml`, triggered by a `vX.Y.Z`
+tag only and gated by approval in the `crates-io` environment. It publishes through crates.io
+Trusted Publishing, which each crate has to be configured for on crates.io first (repository
+`casoon/lightweight-pdf`, workflow `release-crates.yml`, environment `crates-io`).
+
 The npm package is published by `.github/workflows/release-npm.yml`, triggered by an `npm-v*.*.*`
 tag only – never part of the pull-request path.

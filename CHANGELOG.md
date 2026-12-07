@@ -8,6 +8,7 @@ crates.io; all workspace crates share one version.
 
 ### Added
 
+- **JavaScript:** top-level `renderTemplate()` and `renderWithDiagnostics()` in `@casoon/lightweight-pdf`.
 - **Playground:** all four templates are the JSON form of the invoice, offer, report and documentation demos, with letterhead, tables, table of contents, headers and footers.
 - **Project page:** a live demo page that runs the browser playground on the site, and an "in use" section pointing to the Solarrechner.
 - **JSON:** `header` and `footer` in the document format, with `{page}` and `{total_pages}` in their
@@ -21,6 +22,8 @@ crates.io; all workspace crates share one version.
 
 ### Changed
 
+- **npm:** the WASM build of `@casoon/lightweight-pdf` now includes the `png` and `pdf-a` features (PNG images and `pdf_a3b` from JSON), about 48 KB gzip larger.
+- **crates.io:** the workspace crates are published from the tag workflow (`vX.Y.Z`) via Trusted Publishing, in dependency order, after approval in the `crates-io` environment.
 - **Pages:** the project site uses the current shared theme (0.23.2).
 - **Project site:** the footer now follows the page language instead of always showing German
   text, and the start page carries a release teaser and an FAQ (theme 0.11.1).

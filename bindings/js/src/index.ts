@@ -86,3 +86,42 @@ export async function measure(
   const renderer = await getDefaultRenderer(wasmInput);
   return renderer.measureElement(JSON.stringify(element), maxWidth);
 }
+
+export interface RenderWarning {
+  page: number;
+  kind: string;
+  hint: string;
+  [key: string]: unknown;
+}
+
+export interface RenderDiagnostics {
+  bytes: Uint8Array;
+  warnings: RenderWarning[];
+}
+
+/**
+ * Renders a JSON template: `{{placeholders}}` and `$each` in `template` (a
+ * bare document, as an object or JSON string) are resolved against `data`.
+ * A missing placeholder is an error unless `allowMissing` is set, which
+ * resolves it to an empty string.
+ */
+export async function renderTemplate(
+  template: unknown,
+  data: unknown,
+  options: { allowMissing?: boolean } = {},
+  wasmInput?: InitInput
+): Promise<Uint8Array> {
+  const renderer = await getDefaultRenderer(wasmInput);
+  return renderer.renderTemplate(
+    JSON.stringify({ schema_version: 1, document: typeof template === "string" ? JSON.parse(template) : template }),
+    typeof data === "string" ? data : JSON.stringify(data),
+    options.allowMissing ?? false
+  );
+}
+
+/** As `render`, plus the layout warnings (e.g. clipped text) of the run. */
+export async function renderWithDiagnostics(document: Document, wasmInput?: InitInput): Promise<RenderDiagnostics> {
+  const renderer = await getDefaultRenderer(wasmInput);
+  const result = renderer.renderWithDiagnostics(JSON.stringify({ schema_version: 1, document }));
+  return { bytes: result.bytes, warnings: result.warnings as RenderWarning[] };
+}
