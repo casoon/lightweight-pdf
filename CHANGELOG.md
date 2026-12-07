@@ -6,37 +6,34 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
 ### Added
 
-- **JavaScript:** top-level `renderTemplate()` and `renderWithDiagnostics()` in `@casoon/lightweight-pdf`.
-- **Playground:** all four templates are the JSON form of the invoice, offer, report and documentation demos, with letterhead, tables, table of contents, headers and footers.
-- **Project page:** a live demo page that runs the browser playground on the site, and an "in use" section pointing to the Solarrechner.
 - **JSON:** `header` and `footer` in the document format, with `{page}` and `{total_pages}` in their
   texts, and `Header::from_element` / `Footer::from_element` in Rust. Details:
   [JSON and templates](https://casoon.github.io/lightweight-pdf/docs/guides/json-and-templates/) (#39).
-- Table cell vertical alignment (`VerticalAlign::Top`, `Middle`, `Bottom`) on `TableCell`, `TableColumn`, and `Table`, plus `Table::min_row_height` so fixed-size grids can centre their content (#35).
-- Source Sans 3 Medium font weight behind optional `default-fonts-medium` feature (#36).
-- Measurement API: `measure_text` and `measure_element` in Rust and JavaScript WASM bindings (#37).
-- Published Architecture Decision Records (ADR-001 through ADR-019) under `docs/adr/` (#30).
-- Prepared `@casoon/lightweight-pdf` npm package version 0.3.0 (#38).
+- **JavaScript:** top-level `renderTemplate()` and `renderWithDiagnostics()` in `@casoon/lightweight-pdf`.
+- **JavaScript and Rust:** `measure_text` and `measure_element` (`measureText`, `measure`) to measure text and elements before layout (#37).
+- **Tables:** vertical alignment (`VerticalAlign::Top`, `Middle`, `Bottom`) on `TableCell`, `TableColumn` and `Table`, plus `Table::min_row_height` so fixed-size grids can centre their content (#35).
+- **Fonts:** Source Sans 3 Medium behind the optional `default-fonts-medium` feature (#36).
+- **Playground:** all four templates are the JSON form of the invoice, offer, report and documentation demos, with letterhead, tables, table of contents, headers and footers.
+- **Project page:** a live demo page that runs the browser playground on the site, and an "in use" section pointing to the Solarrechner.
+- **Docs:** the architecture decision records are published under `docs/adr/` (#30), and the README shows a recorded terminal demo (#45).
 
 ### Changed
 
 - **npm:** the WASM build of `@casoon/lightweight-pdf` now includes the `png` and `pdf-a` features (PNG images and `pdf_a3b` from JSON), about 48 KB gzip larger.
+- **npm:** `@casoon/lightweight-pdf` is published from the tag workflow (`npm-vX.Y.Z`) via npm Trusted Publishing, with provenance and no stored token, after approval in the `npm` environment. 0.3.0 was published once by hand without provenance; 0.3.1 is the first version from the workflow and ships its WASM, `LICENSE` and a README with install instructions.
 - **crates.io:** the workspace crates are published from the tag workflow (`vX.Y.Z`) via Trusted Publishing, in dependency order, after approval in the `crates-io` environment.
-- **Pages:** the project site uses the current shared theme (0.23.2).
-- **Project site:** the footer now follows the page language instead of always showing German
-  text, and the start page carries a release teaser and an FAQ (theme 0.11.1).
-- **Project site:** the start page shows the demo invoice down to its totals, and the demo PDFs in
-  `examples/` are regenerated with the current renderer; theme 0.8.3.
-- **npm:** `@casoon/lightweight-pdf` 0.3.0 was published once by hand, without provenance; 0.3.1 is the first version published from the tag workflow, and the package now ships its WASM, `LICENSE` and a README with install instructions.
-- **npm:** `@casoon/lightweight-pdf` is published from the tag workflow (`npm-vX.Y.Z`) via npm Trusted Publishing — provenance, no stored token — after approval in the `npm` environment.
+- **Project site:** current shared theme (0.23.2); the footer follows the page language, the start page carries a release teaser and an FAQ, and shows the demo invoice down to its totals. The demo PDFs in `examples/` are regenerated with the current renderer.
+- **Contributors:** CI gates the WASM size and memory of `lightweight-pdf` and the npm package module with peakmark.
 
 ### Fixed
 
 - **docs.rs:** the crate docs are built with the optional features (`serde`, `schemars`,
-  `hyphenation`, `pdf-a`, `zugferd`, `tagged-pdf`, `png`), so their APIs are documented.
-- Rich text: the space of every font used in a `Text::rich` span is embedded. Before, a font used
+  `hyphenation`, `zugferd`, `tagged-pdf`, `png`), so their APIs are documented.
+- **Rich text:** the space of every font used in a `Text::rich` span is embedded. Before, a font used
   only in rich text (e.g. an italic span) lacked it, so the gaps before its words came out too
   wide and lines ran past their box.
 
