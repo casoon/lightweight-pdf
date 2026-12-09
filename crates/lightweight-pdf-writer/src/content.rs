@@ -121,6 +121,21 @@ impl ContentBuilder {
         self.rect_op(&color_op(color, "rg"), x, y, w, h, "f");
     }
 
+    /// Fills many rectangles (`x y w h`) with one colour as a single path:
+    /// `<color> rg` + one `re` each + one `f`. Used for QR modules.
+    pub fn fill_rects(&mut self, rects: &[(f32, f32, f32, f32)], color: Rgb) {
+        if rects.is_empty() {
+            return;
+        }
+        let mut s = color_op(color, "rg");
+        for &(x, y, w, h) in rects {
+            s.push('\n');
+            s.push_str(&format!("{} re", Self::rect_operands(x, y, w, h)));
+        }
+        s.push_str("\nf");
+        self.op(&s);
+    }
+
     pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, line_width: f32, color: Rgb) {
         let prefix = format!("{} {} w", color_op(color, "RG"), fmt_num(line_width));
         self.rect_op(&prefix, x, y, w, h, "S");

@@ -68,6 +68,18 @@ pub enum RenderNode {
         /// facade can both write `/Alt` and warn when it's missing.
         alt: Option<String>,
     },
+    /// A QR code: `modules` is the row-major `dim` x `dim` matrix (true =
+    /// dark), drawn inside `area` with `quiet` blank modules around it.
+    /// `background` fills all of `area`, quiet zone included.
+    Qr {
+        area: Rect,
+        modules: Arc<[bool]>,
+        dim: usize,
+        quiet: usize,
+        color: Color,
+        background: Option<Color>,
+        alt: Option<String>,
+    },
     /// A container's own box: clipped (Grundprinzip 4), optionally painted
     /// with a background/border, holding its children.
     Group {
@@ -191,7 +203,8 @@ impl RenderNode {
             | RenderNode::RichTextLines { area, .. }
             | RenderNode::Rect { area, .. }
             | RenderNode::Group { area, .. }
-            | RenderNode::Image { area, .. } => area.height,
+            | RenderNode::Image { area, .. }
+            | RenderNode::Qr { area, .. } => area.height,
             RenderNode::Line { .. } => 0.0,
             RenderNode::Tagged { inner, .. } => inner.height(),
         }

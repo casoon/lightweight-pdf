@@ -92,7 +92,7 @@ impl StructTreeBuilder {
 pub(super) fn find_image_alt(node: &lightweight_pdf_layout::RenderNode) -> Option<String> {
     use lightweight_pdf_layout::RenderNode;
     match node {
-        RenderNode::Image { alt, .. } => alt.clone(),
+        RenderNode::Image { alt, .. } | RenderNode::Qr { alt, .. } => alt.clone(),
         RenderNode::Group { children, .. } => children.iter().find_map(find_image_alt),
         RenderNode::Tagged { inner, .. } => find_image_alt(inner),
         _ => None,

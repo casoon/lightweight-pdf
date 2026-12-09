@@ -7,6 +7,7 @@ mod document;
 mod element;
 mod image;
 mod list;
+mod qr;
 mod style;
 mod table;
 #[cfg(feature = "serde")]
@@ -19,6 +20,7 @@ pub use document::*;
 pub use element::*;
 pub use image::*;
 pub use list::*;
+pub use qr::*;
 pub use style::*;
 pub use table::*;
 #[cfg(feature = "serde")]

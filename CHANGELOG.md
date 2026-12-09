@@ -6,6 +6,11 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+### Added
+
+- **Elements:** `Qr` (`{"type": "qr", "data": ...}` in JSON) draws a QR code as vector paths, with error-correction level (`ecc`), quiet zone, colours and alt text. It adds the pure-Rust `qrcodegen` crate, about 8 KB gzip to the WASM module. Details:
+  [Layout](https://casoon.github.io/lightweight-pdf/docs/guides/layout/).
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

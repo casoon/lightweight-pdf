@@ -171,3 +171,16 @@ fn page_placeholders_are_replaced_in_spans_tables_and_lists_and_other_braces_sta
         assert!(rendered.contains(expected), "missing {expected:?} in {rendered}");
     }
 }
+
+#[test]
+fn qr_element_round_trips_and_defaults_apply() {
+    let json = r#"{"schema_version":1,"document":{"page_format":"A4","children":[{"type":"qr","data":"https://example.com","size":90.0,"ecc":"high","quiet_zone":2}]}}"#;
+    let doc = Document::from_json(json).expect("qr parses");
+    let again = doc.to_json().expect("to_json");
+    assert!(again.contains("\"type\":\"qr\"") && again.contains("\"ecc\":\"high\""));
+    let minimal = r#"{"schema_version":1,"document":{"page_format":"A4","children":[{"type":"qr","data":"x"}]}}"#;
+    Document::from_json(minimal)
+        .expect("only data is required")
+        .render()
+        .expect("renders");
+}

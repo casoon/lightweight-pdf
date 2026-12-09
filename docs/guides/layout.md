@@ -16,6 +16,7 @@ breaks them into pages and writes each page.
 | `Table` | Columns, header, rows; splits across pages |
 | `List` | Bullet and numbered items |
 | `Image` | JPEG or PNG |
+| `Qr` | A QR code, drawn as vector paths |
 | `Line` | A horizontal rule |
 | `Spacer` | Fixed vertical space |
 | `PageBreak` | Forces a new page |
@@ -91,6 +92,36 @@ doc.add(Image::new(LOGO_JPEG)?.width(100.0).alt("Company logo"));
 `Image::new` validates the bytes. JPEG is embedded unchanged (`DCTDecode`). PNG is decoded and
 re-embedded with a separate soft mask for the alpha channel – only with the `png` feature;
 without it, embedding a PNG fails with `ImageEmbedError::PngFeatureDisabled`.
+
+## QR codes
+
+```rust
+doc.add(
+    Qr::new("https://example.com/pay/12345")
+        .size(90.0)
+        .ecc(QrEcc::High)
+        .alt("Payment link"),
+);
+```
+
+The same element in JSON:
+
+```json
+{ "type": "qr", "data": "https://example.com/pay/12345", "size": 90.0, "ecc": "high", "quiet_zone": 4 }
+```
+
+The code is drawn as vector rectangles, not an image, so it stays sharp at any zoom. Options:
+
+- `size` is the side of the whole square in points, quiet zone included (default 100). It shrinks to
+  the available box if that is smaller, so keep it large enough to scan.
+- `ecc` is the error-correction level: `low` (about 7%), `medium` (default, 15%), `quartile` (25%) or
+  `high` (30%). Higher levels survive more damage but need a denser code.
+- `quiet_zone` is the blank border in modules (default 4, as the standard asks).
+- `color` is the colour of the dark modules; `background` fills the square including the quiet zone.
+- `alt` becomes the `/Alt` text of the figure in tagged PDF, like `Image::alt`.
+
+Data that does not fit a QR code at the chosen level (about 2,900 bytes at `medium`) draws nothing and
+reports a `ContentOverflow` warning.
 
 ## Pagination, headers and footers
 
