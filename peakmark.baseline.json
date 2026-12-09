@@ -3,11 +3,11 @@
   "modules": {
     "lightweight-pdf": {
       "accepted": "2026-12-09",
-      "reason": "npm build now ships the png and pdf-a features (0.4.0)",
+      "reason": "qr element (qrcodegen, about 7 kB brotli)",
       "values": {
-        "raw": 1357422,
-        "gzip": 650684,
-        "brotli": 445527,
+        "raw": 1377105,
+        "gzip": 659514,
+        "brotli": 451962,
         "peak_memory": 3473408,
         "growth_per_run": 0
       },
@@ -16,7 +16,7 @@
         "warmup_runs": 1,
         "compression": "gzip-9 brotli-11-w22",
         "node": "v24.22.1",
-        "artifact_sha256": "fe13bc5e988a699e665e1198db7eb8ffc2035e4e18f864c74a775868aac59891"
+        "artifact_sha256": "37dc3ab483c2afe4eabc627b31300e379a050e310e2a10e073b84e6a90920dc5"
       },
       "scenarios": {
         "scripts/peakmark/render.mjs": {
@@ -215,7 +215,7 @@
           {
             "name": "#0",
             "kind": "table",
-            "type": "funcref 252..252"
+            "type": "funcref 256..256"
           }
         ],
         "features": [
@@ -225,25 +225,25 @@
           "saturating_float_to_int"
         ],
         "sections": {
-          "code": 468709,
-          "data": 884876,
+          "code": 486538,
+          "data": 886663,
           "names": 0,
           "debug": 0,
           "custom": 60,
-          "structure": 3736,
+          "structure": 3803,
           "overhead": 41
         },
         "functions": {
-          "count": 1397,
-          "body_bytes": 466796,
+          "count": 1442,
+          "body_bytes": 484567,
           "largest": [
             {
               "id": 17,
               "size": 34422
             },
             {
-              "id": 158,
-              "size": 16583
+              "id": 144,
+              "size": 23528
             },
             {
               "id": 12,
@@ -251,14 +251,14 @@
             },
             {
               "id": 21,
-              "size": 9670
+              "size": 10433
             },
             {
               "id": 13,
               "size": 8804
             },
             {
-              "id": 151,
+              "id": 156,
               "size": 8154
             },
             {
@@ -270,7 +270,7 @@
               "size": 6638
             },
             {
-              "id": 455,
+              "id": 471,
               "size": 6023
             },
             {
@@ -278,12 +278,12 @@
               "size": 5388
             },
             {
-              "id": 369,
+              "id": 382,
               "size": 5249
             },
             {
-              "id": 49,
-              "size": 5069
+              "id": 46,
+              "size": 5140
             },
             {
               "id": 20,
@@ -294,11 +294,11 @@
               "size": 4492
             },
             {
-              "id": 368,
+              "id": 381,
               "size": 4140
             },
             {
-              "id": 555,
+              "id": 570,
               "size": 3997
             },
             {
@@ -306,7 +306,7 @@
               "size": 3862
             },
             {
-              "id": 296,
+              "id": 305,
               "size": 3847
             },
             {
@@ -315,7 +315,7 @@
             },
             {
               "id": 27,
-              "size": 3230
+              "size": 3301
             }
           ]
         }

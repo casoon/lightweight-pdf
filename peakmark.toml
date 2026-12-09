@@ -6,7 +6,7 @@ artifact = "bindings/js/pkg/lightweight_pdf_bg.wasm"
 glue     = "bindings/js/pkg/lightweight_pdf.js"
 
 [module.budget]
-brotli         = "450000 B"
+brotli         = "460000 B"
 peak_memory    = "3.5 MiB"
 growth_per_run = "0"
 
