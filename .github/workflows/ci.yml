@@ -23,7 +23,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -77,7 +77,7 @@ jobs:
     permissions:
       checks: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # No `deny-warnings`: reports advisories without failing the workflow
       # on informational-only findings (see ADR-015 — the unmaintained
       # `ttf-parser` finding that motivated this job was resolved by
@@ -89,7 +89,7 @@ jobs:
   wasm-size:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Issue #31/#32: on a PR, only pay for this job if it could actually
       # be affected. Always runs on push to master (that's what keeps the
       # baseline/history meaningful).
@@ -209,7 +209,7 @@ jobs:
   pdf-a-conformance:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -252,7 +252,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
         id: filter
         with:

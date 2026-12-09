@@ -20,7 +20,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tag matches the package version
         run: test "${GITHUB_REF_NAME#npm-v}" = "$(node -p "require('./bindings/js/package.json').version")"
       - uses: dtolnay/rust-toolchain@stable
@@ -30,7 +30,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Install wasm-pack
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
