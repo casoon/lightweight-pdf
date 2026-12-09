@@ -100,7 +100,7 @@ export interface RenderDiagnostics {
 }
 
 /**
- * Renders a JSON template: `{{placeholders}}` and `$each` in `template` (a
+ * Renders a JSON template: `{{placeholders}}`, `$each` and `$if` in `template` (a
  * bare document, as an object or JSON string) are resolved against `data`.
  * A missing placeholder is an error unless `allowMissing` is set, which
  * resolves it to an empty string.

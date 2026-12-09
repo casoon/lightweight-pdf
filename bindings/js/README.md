@@ -46,7 +46,7 @@ full element catalog (tables, images, themes, table of contents, ...).
 ```ts
 import { renderTemplate, renderWithDiagnostics } from "@casoon/lightweight-pdf";
 
-// {{placeholders}} and $each in a bare document, resolved against data
+// {{placeholders}}, $each and $if in a bare document, resolved against data
 const pdf = await renderTemplate(template, { customer: "ACME" }, { allowMissing: false });
 
 const { bytes, warnings } = await renderWithDiagnostics(document);

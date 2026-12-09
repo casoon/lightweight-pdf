@@ -27,7 +27,7 @@ enum Command {
         /// `--data` is also given.
         input: PathBuf,
         /// Data JSON file — when given, `input` is treated as a template
-        /// with `{{placeholders}}`/`$each` (issue #18), resolved against
+        /// with `{{placeholders}}`/`$each`/`$if` (issue #18), resolved against
         /// this data before rendering.
         #[arg(long)]
         data: Option<PathBuf>,

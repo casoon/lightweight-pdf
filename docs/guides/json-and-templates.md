@@ -1,6 +1,6 @@
 ---
 title: JSON and templates
-description: The versioned JSON document format, data-driven templates with placeholders and $each, and the JSON Schema they are validated against.
+description: The versioned JSON document format, data-driven templates with placeholders, $each and $if, and the JSON Schema they are validated against.
 order: 3
 ---
 
@@ -45,7 +45,7 @@ versioned:
 - The same `Deserialize` implementation works with other formats (YAML, TOML) through
   `serde_json::from_str::<DocumentSchema>` and friends – bring your own crate.
 
-It is a serialisation format, not a template language: no scripting, expressions or loops.
+It is a serialisation format, not a template language: no scripting or expressions.
 
 ## Templates
 
@@ -73,7 +73,28 @@ template document against a separate data document – no Rust code needed for t
   instead.
 - `{"$each": "items", "template": <value>}` as an array element expands to one copy of `template`
   per element of `items`. Inside, the element's own fields resolve first, then the outer data.
-- Deliberately array iteration only: no conditions, expressions or filters.
+- `{"$if": "path", "then": <value>, "else": <value>}` as an array element is replaced by `then` when
+  the value at `path` is truthy, otherwise by `else`, or by nothing if `else` is omitted. Truthy
+  means present and not `false`, `null`, `0`, `""` or `[]`. A missing path is falsy, never an
+  error, and only the taken branch is resolved. Like `$each`, it only works as an array element
+  (document `children`, table `rows`, ...), and the condition is one path: no comparisons,
+  negation or expressions – swap `then` and `else` to negate.
+- Deliberately no expressions or filters.
+
+```json
+{
+  "children": [
+    { "type": "text", "content": "Invoice {{invoice.number}}" },
+    {
+      "$if": "invoice.reverse_charge",
+      "then": { "type": "text", "content": "Reverse charge: VAT is owed by the recipient." },
+      "else": { "type": "text", "content": "VAT {{invoice.vat_rate}} included." }
+    },
+    { "$if": "invoice.note", "then": { "type": "text", "content": "{{invoice.note}}" } }
+  ]
+}
+```
+
 - `render_template()` resolves a template without building a `Document`, for other consumers of
   the same JSON.
 

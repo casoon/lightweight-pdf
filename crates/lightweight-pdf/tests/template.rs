@@ -61,3 +61,27 @@ fn missing_data_field_can_resolve_to_empty_instead_of_erroring() {
     let extracted = support::pdftotext(&bytes).unwrap();
     assert!(extracted.contains("before--after"), "got: {extracted}");
 }
+
+#[test]
+fn if_includes_or_omits_elements_in_a_rendered_document() {
+    let template = r#"{"schema_version":1,"document":{"page_format":"A4","children":[
+        {"type":"text","content":"Always"},
+        {"$if":"reverse_charge","then":{"type":"text","content":"Reverse charge applies"},
+         "else":{"type":"text","content":"VAT {{vat}} included"}},
+        {"$if":"note","then":{"type":"text","content":"Note: {{note}}"}}
+    ]}}"#;
+    let render = |data: &str| {
+        let doc = Document::from_template(template, data, MissingPlaceholder::Error).expect("should resolve");
+        support::pdftotext(&doc.render().expect("should render")).unwrap()
+    };
+
+    let text = render(r#"{"reverse_charge": true, "note": "Thanks"}"#);
+    assert!(text.contains("Reverse charge applies"));
+    assert!(text.contains("Note: Thanks"));
+    assert!(!text.contains("VAT"));
+
+    let text = render(r#"{"vat": "19%"}"#);
+    assert!(text.contains("VAT 19% included"));
+    assert!(!text.contains("Reverse charge"));
+    assert!(!text.contains("Note:"));
+}

@@ -26,9 +26,17 @@
 //!   the innermost scope (its own fields resolve first; anything not
 //!   found there falls back to the enclosing scope, so an item template
 //!   can still reach document-level data). `{{.}}` refers to the element
-//!   itself, for arrays of plain values rather than objects. No
-//!   conditions, no expressions, no filters — deliberately, per the issue
-//!   ("hier ist die Grenze zur Skriptsprache").
+//!   itself, for arrays of plain values rather than objects.
+//! - `{"$if": "path.to.value", "then": <value>, "else": <value>}`, wherever
+//!   it appears as an array element, expands to the resolved `then` if the
+//!   value at `path` is truthy, otherwise to the resolved `else` — or to
+//!   nothing when `else` is omitted. Truthy means present and not `false`,
+//!   `null`, `0`, `""` or `[]`; a missing path is simply falsy (never an
+//!   error, regardless of [`MissingPlaceholder`]). Only the taken branch is
+//!   resolved, so placeholders in the other one may reference absent data.
+//!   The condition is a single path — no comparisons, no negation, no
+//!   expressions, no filters: that is the boundary to a scripting language
+//!   (negate by swapping `then` and `else`).
 
 use serde_json::Value;
 
@@ -176,6 +184,31 @@ fn each_directive(item: &Value) -> Option<(&str, &Value)> {
     Some((path, template))
 }
 
+/// `Some((path, then, else))` if `item` is exactly an `$if` directive
+/// (`{"$if": "...", "then": ..., "else": ...}`, `else` optional, no other
+/// keys), matched by exact key set like `each_directive`.
+fn if_directive(item: &Value) -> Option<(&str, &Value, Option<&Value>)> {
+    let obj = item.as_object()?;
+    let else_branch = obj.get("else");
+    if obj.len() != 2 + usize::from(else_branch.is_some()) {
+        return None;
+    }
+    let path = obj.get("$if")?.as_str()?;
+    let then = obj.get("then")?;
+    Some((path, then, else_branch))
+}
+
+fn is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(_) => true,
+    }
+}
+
 fn resolve_value(node: &Value, scopes: &[&Value], on_missing: MissingPlaceholder) -> Result<Value, TemplateError> {
     match node {
         Value::String(s) => resolve_string(s, scopes, on_missing),
@@ -195,6 +228,11 @@ fn resolve_value(node: &Value, scopes: &[&Value], on_missing: MissingPlaceholder
                         inner_scopes.push(element);
                         inner_scopes.extend_from_slice(scopes);
                         out.push(resolve_value(tmpl, &inner_scopes, on_missing)?);
+                    }
+                } else if let Some((path, then, otherwise)) = if_directive(item) {
+                    let truthy = resolve_placeholder(path, scopes).is_some_and(|v| is_truthy(&v));
+                    if let Some(branch) = if truthy { Some(then) } else { otherwise } {
+                        out.push(resolve_value(branch, scopes, on_missing)?);
                     }
                 } else {
                     out.push(resolve_value(item, scopes, on_missing)?);
@@ -288,5 +326,74 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, r#"{"first":"first item"}"#);
+    }
+
+    #[test]
+    fn if_keeps_then_for_truthy_values_and_else_otherwise() {
+        let tmpl = r#"{"c": [{"$if": "flag", "then": "yes", "else": "no"}]}"#;
+        for (data, want) in [
+            (r#"{"flag": true}"#, "yes"),
+            (r#"{"flag": 1}"#, "yes"),
+            (r#"{"flag": "x"}"#, "yes"),
+            (r#"{"flag": [0]}"#, "yes"),
+            (r#"{"flag": {}}"#, "yes"),
+            (r#"{"flag": false}"#, "no"),
+            (r#"{"flag": null}"#, "no"),
+            (r#"{"flag": 0}"#, "no"),
+            (r#"{"flag": 0.0}"#, "no"),
+            (r#"{"flag": ""}"#, "no"),
+            (r#"{"flag": []}"#, "no"),
+        ] {
+            let out = render_template(tmpl, data, MissingPlaceholder::Error).unwrap();
+            assert_eq!(out, format!(r#"{{"c":["{want}"]}}"#), "data: {data}");
+        }
+    }
+
+    #[test]
+    fn if_without_else_emits_nothing_when_falsy() {
+        let tmpl = r#"{"c": ["a", {"$if": "note", "then": "{{note}}"}, "b"]}"#;
+        let shown = render_template(tmpl, r#"{"note": "hi"}"#, MissingPlaceholder::Error).unwrap();
+        assert_eq!(shown, r#"{"c":["a","hi","b"]}"#);
+        let hidden = render_template(tmpl, r#"{"note": ""}"#, MissingPlaceholder::Error).unwrap();
+        assert_eq!(hidden, r#"{"c":["a","b"]}"#);
+    }
+
+    #[test]
+    fn if_on_a_missing_path_is_falsy_not_an_error() {
+        let out = render_template(
+            r#"{"c": [{"$if": "nope.deep", "then": "x", "else": "y"}]}"#,
+            "{}",
+            MissingPlaceholder::Error,
+        )
+        .unwrap();
+        assert_eq!(out, r#"{"c":["y"]}"#);
+    }
+
+    #[test]
+    fn if_only_resolves_the_taken_branch() {
+        let out = render_template(
+            r#"{"c": [{"$if": "a", "then": "{{b}}", "else": "{{absent}}"}]}"#,
+            r#"{"a": true, "b": "ok"}"#,
+            MissingPlaceholder::Error,
+        )
+        .unwrap();
+        assert_eq!(out, r#"{"c":["ok"]}"#);
+    }
+
+    #[test]
+    fn if_inside_each_sees_the_item_scope() {
+        let out = render_template(
+            r#"{"c": [{"$each": "items", "template": {"$if": "discount", "then": "{{name}} -{{discount}}", "else": "{{name}}"}}]}"#,
+            r#"{"items": [{"name": "A", "discount": 5}, {"name": "B"}]}"#,
+            MissingPlaceholder::Error,
+        )
+        .unwrap();
+        assert_eq!(out, r#"{"c":["A -5","B"]}"#);
+    }
+
+    #[test]
+    fn object_with_extra_keys_is_not_an_if_directive() {
+        let out = render_template(r#"{"c": [{"$if": "a", "then": "x", "other": 1}]}"#, "{}", MissingPlaceholder::Error).unwrap();
+        assert_eq!(out, r#"{"c":[{"$if":"a","other":1,"then":"x"}]}"#);
     }
 }

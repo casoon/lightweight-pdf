@@ -138,7 +138,7 @@ impl LightweightPdf {
         })
     }
 
-    /// Resolves `template_json`'s `{{placeholders}}`/`$each` against
+    /// Resolves `template_json`'s `{{placeholders}}`/`$each`/`$if` against
     /// `data_json` (issue #18) and renders the result — the same
     /// `Document::from_template` the CLI's `render --data` uses.
     #[wasm_bindgen(js_name = renderTemplate)]

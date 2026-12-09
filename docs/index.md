@@ -26,9 +26,9 @@ parsing; `miniz_oxide` for Flate compression is optional and on by default.
 
 This is not a typesetting system and has no markup language. There is no way to hand it HTML/CSS
 or a full typesetting language and get a sensible result – a deliberate scope boundary. JSON
-documents are a serialisation format, not a template language: no scripting, conditions or
-expressions. See the [comparison](reference/comparison/) for how that plays out against other
-tools.
+documents are a serialisation format, not a template language: no scripting or expressions beyond
+`{{placeholders}}`, `$each` and a single-path `$if`. See the
+[comparison](reference/comparison/) for how that plays out against other tools.
 
 ## How the docs are organised
 

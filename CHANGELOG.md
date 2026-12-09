@@ -6,6 +6,10 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+### Added
+
+- **Templates:** `{"$if": "path", "then": ..., "else": ...}` includes or omits array elements depending on whether a data value is truthy; a missing path counts as false. Details: [JSON and templates](https://casoon.github.io/lightweight-pdf/docs/guides/json-and-templates/).
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
