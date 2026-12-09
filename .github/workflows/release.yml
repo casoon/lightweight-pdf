@@ -1,0 +1,81 @@
+name: Release
+
+# Tag-triggered only — never part of the PR path. One tag `vX.Y.Z` publishes the
+# workspace crates to crates.io (in dependency order, docs/reference/development.md)
+# and then the npm package. One job, so one approval in the `release` environment
+# covers both; a failed crates.io publish stops before npm.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Trusted Publishing for crates.io and npm: no stored tokens, npm provenance is
+    # automatic. The job waits for approval in the `release` environment first.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches the workspace and npm package versions
+        run: |
+          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="lightweight-pdf") | .version')
+          test "${GITHUB_REF_NAME#v}" = "$v"
+          test "${GITHUB_REF_NAME#v}" = "$(node -p "require('./bindings/js/package.json').version")"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install qpdf + poppler-utils (the integration tests shell out to them)
+        run: sudo apt-get update && sudo apt-get install -y qpdf poppler-utils
+      - name: Test
+        run: cargo test --workspace
+
+      # crates.io
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          for crate in \
+            lightweight-pdf-writer \
+            lightweight-pdf-core \
+            lightweight-pdf-fonts \
+            lightweight-pdf-layout \
+            lightweight-pdf \
+            lightweight-pdf-cli \
+            lightweight-pdf-testing; do
+            # The index may lag behind the previous crate: retry a few times.
+            for attempt in 1 2 3 4 5 6; do
+              if cargo publish -p "$crate"; then break; fi
+              [ "$attempt" = 6 ] && exit 1
+              sleep 20
+            done
+          done
+
+      # npm
+      - name: Install binaryen (wasm-opt)
+        run: sudo apt-get update && sudo apt-get install -y binaryen
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Update npm (Trusted Publishing needs >= 11.5)
+        run: npm install -g npm@latest
+      - name: Install JS dependencies
+        working-directory: bindings/js
+        run: npm ci
+      - name: Build (wasm -> JSON Schema -> generated TS types -> tsc)
+        working-directory: bindings/js
+        run: npm run build
+      - name: Test
+        working-directory: bindings/js
+        run: npm test
+      - name: Publish to npm
+        working-directory: bindings/js
+        run: npm publish --access public
