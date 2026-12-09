@@ -383,12 +383,12 @@ mod tests {
     #[test]
     fn if_inside_each_sees_the_item_scope() {
         let out = render_template(
-            r#"{"c": [{"$each": "items", "template": {"$if": "discount", "then": "{{name}} -{{discount}}", "else": "{{name}}"}}]}"#,
+            r#"{"c": [{"$each": "items", "template": {"l": [{"$if": "discount", "then": "{{name}} -{{discount}}", "else": "{{name}}"}]}}]}"#,
             r#"{"items": [{"name": "A", "discount": 5}, {"name": "B"}]}"#,
             MissingPlaceholder::Error,
         )
         .unwrap();
-        assert_eq!(out, r#"{"c":["A -5","B"]}"#);
+        assert_eq!(out, r#"{"c":[{"l":["A -5"]},{"l":["B"]}]}"#);
     }
 
     #[test]
