@@ -247,8 +247,13 @@ fn fill_element(element: &mut Element, ctx: &PageContext) {
             }
         }
         Element::List(l) => l.items.iter_mut().for_each(|item| fill_element(&mut item.content, ctx)),
-        Element::Spacer(_) | Element::Line(_) | Element::Rect(_) | Element::Image(_) | Element::TableOfContents(_) | Element::PageBreak => {
-        }
+        Element::Spacer(_)
+        | Element::Line(_)
+        | Element::Rect(_)
+        | Element::Image(_)
+        | Element::Qr(_)
+        | Element::TableOfContents(_)
+        | Element::PageBreak => {}
     }
 }
 

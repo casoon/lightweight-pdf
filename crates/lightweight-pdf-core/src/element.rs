@@ -3,6 +3,7 @@
 
 use crate::image::Image;
 use crate::list::List;
+use crate::qr::Qr;
 use crate::style::{Align, Border, Color, Common, FontKey, Overflow, TextStyle};
 use crate::table::Table;
 use crate::theme::ThemeRole;
@@ -30,6 +31,7 @@ pub enum Element {
     Rect(Rect),
     Table(Table),
     Image(Image),
+    Qr(Qr),
     List(List),
     TableOfContents(TableOfContents),
     /// Forces a page break at this point in the enclosing flow, regardless
@@ -51,6 +53,7 @@ macro_rules! common_accessor {
             Element::Rect(r) => Some($($ref)* r.common),
             Element::Table(t) => Some($($ref)* t.common),
             Element::Image(i) => Some($($ref)* i.common),
+            Element::Qr(q) => Some($($ref)* q.common),
             Element::List(l) => Some($($ref)* l.common),
             Element::TableOfContents(t) => Some($($ref)* t.common),
             Element::Spacer(_) | Element::PageBreak => None,
@@ -651,6 +654,7 @@ element_from!(Line);
 element_from!(Rect);
 element_from!(Table);
 element_from!(Image);
+element_from!(Qr);
 element_from!(List);
 element_from!(TableOfContents);
 

@@ -10,6 +10,7 @@ mod image;
 mod layoutable;
 mod list;
 mod pagination;
+mod qr;
 mod render_node;
 mod table;
 mod text;

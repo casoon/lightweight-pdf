@@ -12,6 +12,7 @@ description = "Layoutable trait, pagination and text wrapping for lightweight-pd
 all-features = true
 
 [dependencies]
+qrcodegen = "1.8.0"
 hyphenation = { version = "0.8.4", features = ["embed_all"], optional = true }
 lightweight-pdf-core = { path = "../lightweight-pdf-core", version = "0.4.0" }
 

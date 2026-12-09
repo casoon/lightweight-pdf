@@ -112,6 +112,33 @@ fn render_image(
     Ok(())
 }
 
+/// Draws a QR code as vector paths: the background over the whole square,
+/// then the dark modules as one path with a rectangle per horizontal run.
+fn render_qr(area: &Rect, modules: &[bool], dim: usize, quiet: usize, color: Color, background: &Option<Color>, ctx: &mut RenderCtx) {
+    paint_background(area, background, 0.0, ctx);
+    let cells = dim + 2 * quiet;
+    let module = area.width / cells as f32;
+    let top = pdf_rect_y(ctx.page_height, area.y, area.height) + area.height;
+    let mut rects = Vec::new();
+    for row in 0..dim {
+        let mut col = 0;
+        while col < dim {
+            if !modules[row * dim + col] {
+                col += 1;
+                continue;
+            }
+            let start = col;
+            while col < dim && modules[row * dim + col] {
+                col += 1;
+            }
+            let x = area.x + (quiet + start) as f32 * module;
+            let y = top - (quiet + row + 1) as f32 * module;
+            rects.push((x, y, (col - start) as f32 * module, module));
+        }
+    }
+    ctx.cb.fill_rects(&rects, to_rgb(color));
+}
+
 pub(super) fn render_node(node: &RenderNode, ctx: &mut RenderCtx) -> Result<(), RenderError> {
     match node {
         RenderNode::Empty => Ok(()),
@@ -171,6 +198,18 @@ pub(super) fn render_node(node: &RenderNode, ctx: &mut RenderCtx) -> Result<(), 
             components,
             alt: _,
         } => render_image(area, bytes, *format, *width_px, *height_px, *components, ctx),
+        RenderNode::Qr {
+            area,
+            modules,
+            dim,
+            quiet,
+            color,
+            background,
+            alt: _,
+        } => {
+            render_qr(area, modules, *dim, *quiet, *color, background, ctx);
+            Ok(())
+        }
         RenderNode::Tagged { role, inner } => render_tagged(*role, inner, ctx),
     }
 }
