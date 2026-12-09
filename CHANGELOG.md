@@ -6,6 +6,10 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Docs:** the comparison page is re-checked against the other projects' current READMEs and crates.io pages (versions, dependency counts, features) and shows the 0.4.0 feature set and package size.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
