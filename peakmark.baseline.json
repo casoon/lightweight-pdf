@@ -2,13 +2,13 @@
   "version": 2,
   "modules": {
     "lightweight-pdf": {
-      "accepted": "2026-11-13",
-      "reason": "First memory scenario (40-row invoice table): 3.2 MiB peak, no growth per run",
+      "accepted": "2026-12-09",
+      "reason": "npm build now ships the png and pdf-a features (0.4.0)",
       "values": {
-        "raw": 1258065,
-        "gzip": 597252,
-        "brotli": 400468,
-        "peak_memory": 3407872,
+        "raw": 1357422,
+        "gzip": 650684,
+        "brotli": 445527,
+        "peak_memory": 3473408,
         "growth_per_run": 0
       },
       "contract": {
@@ -16,26 +16,26 @@
         "warmup_runs": 1,
         "compression": "gzip-9 brotli-11-w22",
         "node": "v24.22.1",
-        "artifact_sha256": "a1efcb01b032d8ce79042f3be7f21472f66d62d4f17a72ecb020e1483f9dc336"
+        "artifact_sha256": "fe13bc5e988a699e665e1198db7eb8ffc2035e4e18f864c74a775868aac59891"
       },
       "scenarios": {
         "scripts/peakmark/render.mjs": {
           "sha256": "a5ba1b9ec15d5d43f8ac80f65b3f46be59f405c1794590ee5781f3f0f60ffffd",
           "repeat": 10,
-          "peak_memory": 3407872,
+          "peak_memory": 3473408,
           "growth_per_run": 0,
-          "after_instantiate": 1966080,
+          "after_instantiate": 2031616,
           "after_run": [
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872,
-            3407872
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408,
+            3473408
           ]
         }
       },
@@ -198,7 +198,7 @@
           {
             "name": "memory",
             "kind": "memory",
-            "type": "30.."
+            "type": "31.."
           },
           {
             "name": "renderresult_bytes",
@@ -215,106 +215,107 @@
           {
             "name": "#0",
             "kind": "table",
-            "type": "funcref 214..214"
+            "type": "funcref 252..252"
           }
         ],
         "features": [
           "bulk_memory",
+          "multi_value",
           "sign_extension",
           "saturating_float_to_int"
         ],
         "sections": {
-          "code": 402540,
-          "data": 851953,
+          "code": 468709,
+          "data": 884876,
           "names": 0,
           "debug": 0,
           "custom": 60,
-          "structure": 3471,
+          "structure": 3736,
           "overhead": 41
         },
         "functions": {
-          "count": 1216,
-          "body_bytes": 400861,
+          "count": 1397,
+          "body_bytes": 466796,
           "largest": [
             {
-              "id": 14,
-              "size": 33153
-            },
-            {
-              "id": 144,
-              "size": 16739
-            },
-            {
-              "id": 136,
-              "size": 8204
-            },
-            {
-              "id": 409,
-              "size": 6849
-            },
-            {
               "id": 17,
-              "size": 5773
+              "size": 34422
             },
             {
-              "id": 327,
-              "size": 5360
+              "id": 158,
+              "size": 16583
             },
             {
               "id": 12,
-              "size": 5287
+              "size": 15081
             },
             {
-              "id": 44,
-              "size": 5082
-            },
-            {
-              "id": 15,
-              "size": 4869
+              "id": 21,
+              "size": 9670
             },
             {
               "id": 13,
-              "size": 4497
+              "size": 8804
             },
             {
-              "id": 326,
-              "size": 4140
+              "id": 151,
+              "size": 8154
             },
             {
-              "id": 489,
-              "size": 3997
-            },
-            {
-              "id": 31,
-              "size": 3891
-            },
-            {
-              "id": 259,
-              "size": 3846
+              "id": 14,
+              "size": 6799
             },
             {
               "id": 18,
-              "size": 3721
+              "size": 6638
+            },
+            {
+              "id": 455,
+              "size": 6023
+            },
+            {
+              "id": 15,
+              "size": 5388
+            },
+            {
+              "id": 369,
+              "size": 5249
+            },
+            {
+              "id": 49,
+              "size": 5069
             },
             {
               "id": 20,
-              "size": 3545
-            },
-            {
-              "id": 23,
-              "size": 3228
-            },
-            {
-              "id": 27,
-              "size": 3031
+              "size": 4930
             },
             {
               "id": 16,
-              "size": 3018
+              "size": 4492
             },
             {
-              "id": 19,
-              "size": 2953
+              "id": 368,
+              "size": 4140
+            },
+            {
+              "id": 555,
+              "size": 3997
+            },
+            {
+              "id": 35,
+              "size": 3862
+            },
+            {
+              "id": 296,
+              "size": 3847
+            },
+            {
+              "id": 22,
+              "size": 3722
+            },
+            {
+              "id": 27,
+              "size": 3230
             }
           ]
         }
