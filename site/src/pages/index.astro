@@ -112,7 +112,7 @@ const cli = `lwpdf render examples/invoice-template.json \\
       },
       {
         title: 'JSON in, PDF out',
-        body: 'Documents serialise to a versioned JSON format. Templates resolve {{placeholders}} and $each rows against a data file, and the lwpdf CLI renders both without Rust code.',
+        body: 'Documents serialise to a versioned JSON format. Templates resolve {{placeholders}}, $each rows and $if branches against a data file, and the lwpdf CLI renders both without Rust code. The npm package @casoon/lightweight-pdf does the same in JavaScript.',
       },
       {
         title: 'Standards on request',
@@ -168,6 +168,10 @@ const cli = `lwpdf render examples/invoice-template.json \\
       {
         q: 'Do I need to write Rust to generate a PDF?',
         a: 'No. Documents can be plain JSON, and templates resolve {{placeholders}} and $each rows against a data file – the lwpdf CLI renders, validates and inspects both without any Rust code.',
+      },
+      {
+        q: 'Can I use it from JavaScript?',
+        a: 'Yes. @casoon/lightweight-pdf on npm is the wasm build with a typed wrapper: render() takes a document, renderTemplate() a template plus data, and both run in Node, browsers and Cloudflare Workers.',
       },
       {
         q: 'Does it support compliance formats like PDF/A or ZUGFeRD?',

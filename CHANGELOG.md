@@ -8,8 +8,8 @@ crates.io; all workspace crates share one version.
 
 ### Changed
 
+- **Project site:** the start page and the package links mention the npm package `@casoon/lightweight-pdf` and the `$if` template directive.
 - **Pages:** the project site uses the current shared theme (0.27.0).
-
 
 ## [0.6.0] - 2026-12-10
 

@@ -18,6 +18,7 @@ export default defineConfig({
       branch: 'master',
       packages: [
         { label: 'crates.io', href: 'https://crates.io/crates/lightweight-pdf' },
+        { label: 'npm', href: 'https://www.npmjs.com/package/@casoon/lightweight-pdf' },
         { label: 'docs.rs', href: 'https://docs.rs/lightweight-pdf' },
       ],
       docsGroups: {
