@@ -6,6 +6,11 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Pages:** the project site uses the current shared theme (0.27.0).
+
+
 ## [0.6.0] - 2026-12-10
 
 ### Changed
