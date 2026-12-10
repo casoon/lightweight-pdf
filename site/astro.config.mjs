@@ -9,6 +9,7 @@ export default defineConfig({
   integrations: [
     casoonPages({
       name: 'lightweight-pdf',
+      casoon: { path: '/tool-engineering/', label: 'Tool Engineering' },
       description:
         'Document-oriented PDF generation in pure Rust for invoices, quotes and reports – natively or as wasm32 in a Cloudflare Worker.',
       tagline: 'PDF generation in pure Rust',
