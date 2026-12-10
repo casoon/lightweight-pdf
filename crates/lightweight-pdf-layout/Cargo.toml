@@ -14,7 +14,7 @@ all-features = true
 [dependencies]
 qrcodegen = "1.8.0"
 hyphenation = { version = "0.8.4", features = ["embed_all"], optional = true }
-lightweight-pdf-core = { path = "../lightweight-pdf-core", version = "0.5.0" }
+lightweight-pdf-core = { path = "../lightweight-pdf-core", version = "0.6.0" }
 
 [features]
 hyphenation = ["dep:hyphenation"]

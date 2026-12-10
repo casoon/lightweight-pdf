@@ -10,7 +10,7 @@ noise. It works on any PDF, not only ones built with this library.
 
 ```toml
 [dev-dependencies]
-lightweight-pdf-testing = "0.5"
+lightweight-pdf-testing = "0.6"
 ```
 
 ```rust

@@ -6,6 +6,8 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
 ### Changed
 
 - **Contributors:** crates.io and npm are published by one release workflow (`release.yml`) from a single `vX.Y.Z` tag with one approval in the `release` environment; the `npm-v*` tag is gone.
@@ -20,7 +22,7 @@ crates.io; all workspace crates share one version.
 
 ### Changed
 
-- **Docs:** the comparison page is re-checked against the other projects' current READMEs and crates.io pages (versions, dependency counts, features) and shows the 0.5.0 feature set and package size.
+- **Docs:** the comparison page is re-checked against the other projects' current READMEs and crates.io pages (versions, dependency counts, features) and shows the 0.6.0 feature set and package size.
 
 ## [0.4.0] - 2026-12-07
 
