@@ -56,9 +56,10 @@ pub struct LayoutCtx<'a> {
     /// from pass 1's own result — the same "pass 1 informs pass 2"
     /// mechanism `PageContext.total_pages` uses for Header/Footer.
     pub toc_heading_pages: Option<&'a HashMap<String, usize>>,
-    /// Set by `pagination::paginate_body` for a page on which nothing could be
-    /// placed: the element at its top has to place at least a part of itself,
-    /// even against the widow/orphan rule.
+    /// Set by `pagination` where moving content to the next page is no way
+    /// out: for a page on which nothing could be placed, and for a header or
+    /// footer band, which has no next page. Whatever fits is placed then, even
+    /// against the widow/orphan and `keep_with_next` rules.
     pub force_split: bool,
 }
 

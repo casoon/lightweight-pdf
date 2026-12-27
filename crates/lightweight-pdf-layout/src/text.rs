@@ -89,6 +89,17 @@ pub fn join_wrapped_lines(lines: &[String], breaks: &[LineBreak]) -> String {
     out
 }
 
+/// `content` as a single line without its layout hints: the title a heading
+/// gets as a bookmark and in a table of contents, however its own lines wrap.
+pub fn single_line_title(content: &str) -> String {
+    let words: Vec<String> = content
+        .split([' ', '\n', '\r', '\t'])
+        .map(strip_soft_hyphens)
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.join(" ")
+}
+
 /// `\r\n` and `\r` count as `\n`, a tab as a space — fonts have no glyph for
 /// any of them.
 fn normalize_control_whitespace(text: &str) -> Cow<'_, str> {
