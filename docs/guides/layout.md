@@ -70,6 +70,8 @@ Table::new()
 - Tables split across pages and repeat the header automatically; rows can be striped.
 - Cells support `colspan` and `rowspan`. A `rowspan` never splits across a page break – the whole
   span moves to the next page.
+- Fixed columns that are together wider than the table are narrowed, so every column stays visible;
+  this reports a `ContentOverflow` warning.
 - `TableCell` overrides background, border, padding and alignment per cell: cell beats row beats
   column.
 - `vertical_align` (`top`, `middle`, `bottom`) positions content inside a taller row; set it on the
@@ -88,6 +90,9 @@ doc.add(
 );
 doc.add(Image::new(LOGO_JPEG)?.width(100.0).alt("Company logo"));
 ```
+
+A list splits across pages between two items; an item itself never splits. Bullets and numbers take
+over the font, size and colour of their item's text.
 
 `Image::new` validates the bytes. JPEG is embedded unchanged (`DCTDecode`). PNG is decoded and
 re-embedded with a separate soft mask for the alpha channel – only with the `png` feature;
@@ -128,7 +133,8 @@ reports a `ContentOverflow` warning.
 Pagination is automatic and runs in two passes, so page counts in headers and footers are stable.
 `Header::new(height, |ctx| …)` and `Footer::new(height, |ctx| …)` reserve a band on every page and
 receive `ctx.page` and `ctx.total_pages`. The engine applies widow and orphan rules, and
-`.keep_with_next()` keeps an element on the same page as the one after it.
+`.keep_with_next()` keeps an element on the same page as the beginning of the one after it, also
+across several such elements in a row.
 
 ## Links, bookmarks and table of contents
 

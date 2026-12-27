@@ -41,6 +41,63 @@ fn styled_width_pt(resolver: &dyn FontResolver, style: &TextStyle, text: &str) -
     text_width_pt(resolver, style.font, style.size, text)
 }
 
+/// Slack for the "does it still fit" comparisons: a box sized to exactly the
+/// width of its text (shrink-to-fit, plus and minus padding) must not wrap
+/// because of float rounding.
+const WRAP_EPS: f32 = 0.01;
+
+/// What the source text had where a wrapped line ends — needed to put the
+/// lines left over after a page break back together.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LineBreak {
+    /// The last line of a `\n`-separated paragraph.
+    Paragraph,
+    /// Wrapped at a space between two words.
+    Space,
+    /// Wrapped at a soft hyphen; the line ends in a visible `-` that is not
+    /// part of the source text.
+    SoftHyphen,
+    /// Wrapped inside a word that has no break point.
+    Hard,
+}
+
+/// Puts wrapped lines back together so that wrapping the result again at the
+/// same width gives the same lines.
+pub fn join_wrapped_lines(lines: &[String], breaks: &[LineBreak]) -> String {
+    let mut out = String::new();
+    for (i, (line, line_break)) in lines.iter().zip(breaks).enumerate() {
+        if i + 1 == lines.len() {
+            out.push_str(line);
+            break;
+        }
+        match line_break {
+            LineBreak::Paragraph => {
+                out.push_str(line);
+                out.push('\n');
+            }
+            LineBreak::Space => {
+                out.push_str(line);
+                out.push(' ');
+            }
+            LineBreak::SoftHyphen => {
+                out.push_str(line.strip_suffix('-').unwrap_or(line));
+                out.push(SOFT_HYPHEN);
+            }
+            LineBreak::Hard => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// `\r\n` and `\r` count as `\n`, a tab as a space — fonts have no glyph for
+/// any of them.
+fn normalize_control_whitespace(text: &str) -> Cow<'_, str> {
+    if !text.contains(['\r', '\t']) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n").replace('\t', " "))
+}
+
 /// Splits a single word into pieces that each fit `max_width`, breaking on
 /// character boundaries as a last resort (never truncated, never drawn
 /// past the edge).
@@ -104,7 +161,7 @@ fn start_line(
     style: &TextStyle,
     word: &str,
     max_width: f32,
-    lines: &mut Vec<String>,
+    lines: &mut Vec<(String, LineBreak)>,
     queue: &mut VecDeque<String>,
 ) -> String {
     let stripped = strip_soft_hyphens(word);
@@ -113,7 +170,7 @@ fn start_line(
         return stripped;
     }
     if let Some((prefix, rest)) = break_at_soft_hyphen(resolver, style, word, max_width) {
-        lines.push(prefix);
+        lines.push((prefix, LineBreak::SoftHyphen));
         queue.push_front(rest);
         return String::new();
     }
@@ -122,34 +179,33 @@ fn start_line(
     // `current` unconditionally when `pieces` would otherwise be empty),
     // so popping the last one off can never actually hit the default.
     let last = pieces.pop().expect("hard_break_word always returns at least one piece");
-    lines.extend(pieces);
+    lines.extend(pieces.into_iter().map(|piece| (piece, LineBreak::Hard)));
     last
 }
 
 /// Wraps `text` to `max_width` points. Explicit `\n` in the source text
 /// start a new paragraph/line unconditionally.
 pub fn wrap_text(resolver: &dyn FontResolver, style: &TextStyle, text: &str, max_width: f32) -> Vec<String> {
-    wrap_text_marking_paragraph_ends(resolver, style, text, max_width).0
+    wrap_text_marking_breaks(resolver, style, text, max_width).0
 }
 
-/// `wrap_text`, plus a same-length `bool` per line: `true` for the last
-/// line of its paragraph (the one a `Justify` renderer must leave
-/// left-aligned, not stretched), `false` for every other line. A
-/// paragraph is a `\n`-separated segment of `text`, same boundary
-/// `wrap_text` already breaks on.
-pub fn wrap_text_marking_paragraph_ends(
+/// `wrap_text`, plus a same-length [`LineBreak`] per line. `Paragraph` marks
+/// the last line of its paragraph (the one a `Justify` renderer must leave
+/// left-aligned, not stretched). A paragraph is a `\n`-separated segment of
+/// `text`, same boundary `wrap_text` already breaks on.
+pub fn wrap_text_marking_breaks(
     resolver: &dyn FontResolver,
     style: &TextStyle,
     text: &str,
     max_width: f32,
-) -> (Vec<String>, Vec<bool>) {
-    let max_width = max_width.max(0.0);
-    let mut lines = Vec::new();
-    let mut paragraph_end = Vec::new();
+) -> (Vec<String>, Vec<LineBreak>) {
+    let max_width = max_width.max(0.0) + WRAP_EPS;
+    let text = normalize_control_whitespace(text);
+    let mut lines: Vec<(String, LineBreak)> = Vec::new();
     for paragraph in text.split('\n') {
         let mut queue: VecDeque<String> = paragraph.split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect();
         if queue.is_empty() {
-            lines.push(String::new());
+            lines.push((String::new(), LineBreak::Paragraph));
         } else {
             let mut current = String::new();
             while let Some(word) = queue.pop_front() {
@@ -170,26 +226,18 @@ pub fn wrap_text_marking_paragraph_ends(
                 let space_w = styled_width_pt(resolver, style, " ");
                 let remaining = (max_width - styled_width_pt(resolver, style, &current) - space_w).max(0.0);
                 if let Some((prefix, rest)) = break_at_soft_hyphen(resolver, style, &word, remaining) {
-                    lines.push(format!("{current} {prefix}"));
+                    lines.push((format!("{current} {prefix}"), LineBreak::SoftHyphen));
                     current = String::new();
                     queue.push_front(rest);
                 } else {
-                    lines.push(std::mem::take(&mut current));
+                    lines.push((std::mem::take(&mut current), LineBreak::Space));
                     queue.push_front(word);
                 }
             }
-            lines.push(current);
-        }
-        // Every line just pushed for this paragraph (including any
-        // hard-break pieces `start_line` pushed directly) defaults to
-        // `false`; only the last one — the paragraph's actual last line —
-        // flips to `true`.
-        paragraph_end.resize(lines.len(), false);
-        if let Some(last) = paragraph_end.last_mut() {
-            *last = true;
+            lines.push((current, LineBreak::Paragraph));
         }
     }
-    (lines, paragraph_end)
+    lines.into_iter().unzip()
 }
 
 // ---------------------------------------------------------------------
@@ -201,12 +249,16 @@ pub fn wrap_text_marking_paragraph_ends(
 // the way to get multi-paragraph text.
 // ---------------------------------------------------------------------
 
-/// One word plus the style it should be drawn in — the atomic unit
-/// `wrap_spans` arranges into `RichLine`s.
+/// One word (or the part of a word within one span) plus the style it should
+/// be drawn in — the unit `wrap_spans` arranges into `RichLine`s.
 #[derive(Clone, Debug)]
 pub struct StyledWord {
     pub text: String,
     pub style: TextStyle,
+    /// The source text has whitespace before this word. `false` for a word
+    /// that continues the previous one, such as a comma in the span after a
+    /// bold amount. The first word of a line is drawn without the space.
+    pub space_before: bool,
 }
 
 /// One wrapped line of a `Text::rich(..)` paragraph. `height` is
@@ -223,74 +275,107 @@ pub struct RichLine {
     pub ascent_pt: f32,
 }
 
-/// Splits a single (already-styled) word into pieces that each fit
-/// `max_width`, character by character — `hard_break_word`'s generalization
-/// to an arbitrary style instead of a shared paragraph `TextStyle`.
-fn hard_break_styled_word(resolver: &dyn FontResolver, style: &TextStyle, word: &str, max_width: f32) -> Vec<String> {
-    let mut pieces = Vec::new();
-    let mut current = String::new();
-    for ch in word.chars() {
-        let mut candidate = current.clone();
-        candidate.push(ch);
-        if text_width_pt(resolver, style.font, style.size, &candidate) > max_width && !current.is_empty() {
-            pieces.push(std::mem::take(&mut current));
+/// Splits the spans into words, each a run of `StyledWord`s with no
+/// whitespace between them: a style change alone is not a break point.
+fn split_spans_into_words(spans: &[Span]) -> Vec<Vec<StyledWord>> {
+    let mut words: Vec<Vec<StyledWord>> = Vec::new();
+    let mut space_before = false;
+    for span in spans {
+        let mut rest = span.text.as_str();
+        while !rest.is_empty() {
+            let trimmed = rest.trim_start_matches(is_word_separator);
+            space_before |= trimmed.len() < rest.len();
+            let end = trimmed.find(is_word_separator).unwrap_or(trimmed.len());
+            let (text, tail) = trimmed.split_at(end);
+            rest = tail;
+            if text.is_empty() {
+                continue;
+            }
+            let part = StyledWord {
+                text: text.to_string(),
+                style: span.style,
+                space_before,
+            };
+            match words.last_mut() {
+                Some(word) if !space_before => word.push(part),
+                _ => words.push(vec![part]),
+            }
+            space_before = false;
         }
-        current.push(ch);
     }
-    if !current.is_empty() || pieces.is_empty() {
-        pieces.push(current);
+    words
+}
+
+/// Rich text is a single paragraph, so a line break or tab in a span is just
+/// whitespace. A no-break space is not a separator.
+fn is_word_separator(ch: char) -> bool {
+    matches!(ch, ' ' | '\t' | '\n' | '\r')
+}
+
+/// Breaks a word wider than `max_width` character by character into lines —
+/// `hard_break_word`'s generalization to a word made of several styles.
+fn hard_break_styled_word(resolver: &dyn FontResolver, word: Vec<StyledWord>, max_width: f32) -> Vec<Vec<StyledWord>> {
+    let mut lines = Vec::new();
+    let mut line: Vec<StyledWord> = Vec::new();
+    let mut line_width = 0.0f32;
+    for part in word {
+        let mut piece = StyledWord {
+            text: String::new(),
+            ..part
+        };
+        for ch in part.text.chars() {
+            let ch_width = text_width_pt(resolver, part.style.font, part.style.size, ch.encode_utf8(&mut [0; 4]));
+            if line_width + ch_width > max_width && !(line.is_empty() && piece.text.is_empty()) {
+                let rest = StyledWord {
+                    text: String::new(),
+                    style: part.style,
+                    space_before: false,
+                };
+                let full = std::mem::replace(&mut piece, rest);
+                if full.text.is_empty() {
+                    piece.space_before = full.space_before;
+                } else {
+                    line.push(full);
+                }
+                lines.push(std::mem::take(&mut line));
+                line_width = 0.0;
+            }
+            piece.text.push(ch);
+            line_width += ch_width;
+        }
+        line.push(piece);
     }
-    pieces
+    lines.push(line);
+    lines
 }
 
 pub fn wrap_spans(resolver: &dyn FontResolver, spans: &[Span], max_width: f32) -> Vec<RichLine> {
-    let max_width = max_width.max(0.0);
+    let max_width = max_width.max(0.0) + WRAP_EPS;
 
-    let mut tokens: Vec<(String, TextStyle)> = Vec::new();
-    for span in spans {
-        for word in span.text.split(' ').filter(|w| !w.is_empty()) {
-            tokens.push((word.to_string(), span.style));
-        }
-    }
-
-    let mut lines: Vec<Vec<(String, TextStyle)>> = Vec::new();
-    let mut current: Vec<(String, TextStyle)> = Vec::new();
+    let mut lines: Vec<Vec<StyledWord>> = Vec::new();
+    let mut current: Vec<StyledWord> = Vec::new();
     let mut current_width = 0.0f32;
 
-    for (word, style) in tokens {
-        let word_width = text_width_pt(resolver, style.font, style.size, &word);
-        let gap = if current.is_empty() {
-            0.0
-        } else {
-            text_width_pt(resolver, style.font, style.size, " ")
-        };
+    for word in split_spans_into_words(spans) {
+        let width_of = |parts: &[StyledWord]| -> f32 { parts.iter().map(|p| styled_width_pt(resolver, &p.style, &p.text)).sum() };
+        let word_width = width_of(&word);
+        let gap = styled_width_pt(resolver, &word[0].style, " ");
 
         if !current.is_empty() && current_width + gap + word_width > max_width {
             lines.push(std::mem::take(&mut current));
-            current_width = 0.0;
         }
-
-        if word_width > max_width && current.is_empty() {
-            let pieces = hard_break_styled_word(resolver, &style, &word, max_width);
-            let last_idx = pieces.len().saturating_sub(1);
-            for (i, piece) in pieces.into_iter().enumerate() {
-                if i == last_idx {
-                    current_width = text_width_pt(resolver, style.font, style.size, &piece);
-                    current.push((piece, style));
-                } else {
-                    lines.push(vec![(piece, style)]);
-                }
-            }
-            continue;
-        }
-
-        let gap = if current.is_empty() {
-            0.0
+        if !current.is_empty() {
+            current_width += gap + word_width;
+            current.extend(word);
+        } else if word_width > max_width {
+            lines.extend(hard_break_styled_word(resolver, word, max_width));
+            // The last piece stays open for the next word.
+            current = lines.pop().unwrap_or_default();
+            current_width = width_of(&current);
         } else {
-            text_width_pt(resolver, style.font, style.size, " ")
-        };
-        current_width += gap + word_width;
-        current.push((word, style));
+            current_width = word_width;
+            current = word;
+        }
     }
     if !current.is_empty() || lines.is_empty() {
         lines.push(current);
@@ -302,7 +387,7 @@ pub fn wrap_spans(resolver: &dyn FontResolver, spans: &[Span], max_width: f32) -
         .map(|words| {
             let (height, ascent_pt) = words
                 .iter()
-                .map(|(_, style)| *style)
+                .map(|word| word.style)
                 .fold(None, |acc: Option<(f32, f32)>, style| {
                     let m = resolver.metrics(style.font);
                     let line_h = style.size * style.line_height;
@@ -319,11 +404,7 @@ pub fn wrap_spans(resolver: &dyn FontResolver, spans: &[Span], max_width: f32) -
                         m.ascent() / 1000.0 * fallback_style.size,
                     )
                 });
-            RichLine {
-                words: words.into_iter().map(|(text, style)| StyledWord { text, style }).collect(),
-                height,
-                ascent_pt,
-            }
+            RichLine { words, height, ascent_pt }
         })
         .collect()
 }
@@ -426,17 +507,40 @@ mod tests {
         };
         // Two paragraphs: "AAAA BBBB" wraps to 2 lines at width 30, "CCCC"
         // fits on one line by itself.
-        let (lines, paragraph_end) = wrap_text_marking_paragraph_ends(&FixedResolver, &style, "AAAA BBBB\nCCCC", 30.0);
+        let (lines, breaks) = wrap_text_marking_breaks(&FixedResolver, &style, "AAAA BBBB\nCCCC", 30.0);
         assert_eq!(lines, vec!["AAAA".to_string(), "BBBB".to_string(), "CCCC".to_string()]);
-        assert_eq!(paragraph_end, vec![false, true, true]);
+        assert_eq!(breaks, vec![LineBreak::Space, LineBreak::Paragraph, LineBreak::Paragraph]);
     }
 
     #[test]
     fn empty_paragraph_counts_as_its_own_last_line() {
         let style = TextStyle::default();
-        let (lines, paragraph_end) = wrap_text_marking_paragraph_ends(&FixedResolver, &style, "a\n\nb", 1000.0);
+        let (lines, breaks) = wrap_text_marking_breaks(&FixedResolver, &style, "a\n\nb", 1000.0);
         assert_eq!(lines, vec!["a".to_string(), String::new(), "b".to_string()]);
-        assert_eq!(paragraph_end, vec![true, true, true]);
+        assert_eq!(breaks, vec![LineBreak::Paragraph; 3]);
+    }
+
+    #[test]
+    fn joined_lines_wrap_to_the_same_lines_again() {
+        let style = TextStyle {
+            size: 10.0,
+            ..Default::default()
+        };
+        // Word wrap, paragraph break, empty line, soft hyphen, hard break.
+        let text = "AAAA BBBB\n\nCC DDDD\nAAAA\u{AD}BBBB\nABCDEFGHIJ";
+        let (lines, breaks) = wrap_text_marking_breaks(&FixedResolver, &style, text, 30.0);
+        assert_eq!(join_wrapped_lines(&lines, &breaks), text);
+        for start in 0..lines.len() {
+            let rest = join_wrapped_lines(&lines[start..], &breaks[start..]);
+            assert_eq!(wrap_text(&FixedResolver, &style, &rest, 30.0), lines[start..], "from line {start}");
+        }
+    }
+
+    #[test]
+    fn carriage_returns_and_tabs_never_reach_the_lines() {
+        let style = TextStyle::default();
+        let lines = wrap_text(&FixedResolver, &style, "a\r\nb\rc\td", 1000.0);
+        assert_eq!(lines, vec!["a", "b", "c d"]);
     }
 
     fn line_words(line: &RichLine) -> Vec<&str> {
@@ -468,6 +572,60 @@ mod tests {
         let lines = wrap_spans(&FixedResolver, &spans, 18.0);
         assert!(lines.len() > 1, "a word wider than max_width must hard-break onto multiple lines");
         assert_eq!(line_words(&lines[0]), vec!["ABC"]);
+    }
+
+    #[test]
+    fn wrap_spans_adds_no_space_where_the_source_has_none() {
+        let style = TextStyle {
+            size: 10.0,
+            ..Default::default()
+        };
+        let bold = TextStyle {
+            font: FontKey::SANS_BOLD,
+            ..style
+        };
+        let spans = [
+            Span::new("a: ", style),
+            Span::new("100", bold),
+            Span::new(", b (", style),
+            Span::new("c", bold),
+            Span::new(").", style),
+        ];
+        let lines = wrap_spans(&FixedResolver, &spans, 1000.0);
+        assert_eq!(lines.len(), 1);
+        let words: Vec<(&str, bool)> = lines[0].words.iter().map(|w| (w.text.as_str(), w.space_before)).collect();
+        assert_eq!(
+            words,
+            vec![
+                ("a:", false),
+                ("100", true),
+                (",", false),
+                ("b", true),
+                ("(", true),
+                ("c", false),
+                (").", false)
+            ]
+        );
+        // "100," must not be torn apart at the style change: "a: 100" is 33pt
+        // wide, "a: 100," 39pt.
+        let lines = wrap_spans(&FixedResolver, &spans[..3], 35.0);
+        assert_eq!(line_words(&lines[0]), vec!["a:"]);
+        assert_eq!(line_words(&lines[1]), vec!["100", ",", "b"]);
+    }
+
+    #[test]
+    fn wrap_spans_hard_breaks_a_word_made_of_two_styles() {
+        let style = TextStyle {
+            size: 10.0,
+            ..Default::default()
+        };
+        let bold = TextStyle {
+            font: FontKey::SANS_BOLD,
+            ..style
+        };
+        let lines = wrap_spans(&FixedResolver, &[Span::new("ABCD", style), Span::new("EFGH", bold)], 18.0);
+        let words: Vec<Vec<&str>> = lines.iter().map(line_words).collect();
+        assert_eq!(words, vec![vec!["ABC"], vec!["D", "EF"], vec!["GH"]]);
     }
 
     #[test]

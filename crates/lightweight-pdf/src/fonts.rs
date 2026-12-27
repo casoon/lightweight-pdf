@@ -9,7 +9,8 @@
 //!
 //! Two lookups, two different jobs: `entry()` (used by the `FontResolver`
 //! impl below, i.e. every width/wrap calculation during layout) falls
-//! back to the registry's default key when `key` was never registered —
+//! back to the registry's default key (or, without one, to any registered
+//! font) when `key` was never registered —
 //! layout has no error channel, and a fallback width is the only way it
 //! can keep going at all. `get()` (used by `render::text::embed_fonts`,
 //! once layout is done and every font actually referenced is known) does
@@ -158,6 +159,7 @@ impl FontRegistry {
         self.fonts
             .get(&key)
             .or_else(|| self.fonts.get(&self.default_key))
+            .or_else(|| self.fonts.iter().min_by_key(|(k, _)| **k).map(|(_, font)| font))
             .expect("FontRegistry must contain at least one registered font")
     }
 

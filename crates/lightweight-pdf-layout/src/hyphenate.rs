@@ -5,7 +5,7 @@
 //!
 //! This module's only job is inserting a soft hyphen (U+00AD) at each
 //! dictionary break point *before* a word ever reaches `text::wrap_text`/
-//! `wrap_text_marking_paragraph_ends` — actual line breaking and hyphen
+//! `wrap_text_marking_breaks` — actual line breaking and hyphen
 //! rendering stays exactly Stage 1's always-on soft-hyphen logic in
 //! `text.rs` either way, so an author's own soft hyphens and dictionary
 //! ones are indistinguishable by the time wrapping sees them.

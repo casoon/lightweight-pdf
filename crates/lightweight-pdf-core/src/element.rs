@@ -142,18 +142,22 @@ macro_rules! common_builder_methods {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default)]
 pub struct Text {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::required"))]
     pub content: String,
     #[cfg_attr(feature = "serde", serde(default))]
     pub style: TextStyle,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub url: Option<String>,
     /// Registers this element as an internal jump target other `Text`
     /// elements can point at via `.link_to(name)` — analogous to an HTML
     /// `id`. Independent of `url`/`link_to`: an element can be a target,
     /// a source, both, or neither.
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub anchor: Option<String>,
     /// Internal counterpart to `url`: jumps to whatever element in this
     /// document called `.anchor(name)` with the same name, instead of an
     /// external URI. If both `url` and `link_to` are set, `url` wins.
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub link_to: Option<String>,
     /// Set by `.heading1()`/`.heading2()`/`.heading3()` (1/2/3), or
     /// explicitly via `.outline_level(n)` for text that should appear in
@@ -215,6 +219,7 @@ pub enum HyphenationLanguage {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug)]
 pub struct Span {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::required"))]
     pub text: String,
     #[cfg_attr(feature = "serde", serde(default))]
     pub style: TextStyle,

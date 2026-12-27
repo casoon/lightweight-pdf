@@ -78,19 +78,29 @@ impl Layoutable for Row {
     }
 }
 
-/// Natural (non-flex-adjusted) child heights plus the total width used by
-/// non-flex children, at a given bound width — used by `measure`.
+/// Every child's height at the width `layout` will give it, plus the total
+/// natural (non-flex-adjusted) width of all children — used by `measure`.
 fn row_natural_layout(row: &Row, ctx: &LayoutCtx, bound_width: f32) -> (Vec<f32>, f32) {
     let mut heights = Vec::new();
     let mut used = 0.0f32;
     let n = row.children.len();
-    for (i, child) in row.children.iter().enumerate() {
+    // Without a bound there is nothing to share among flex children.
+    let widths = if bound_width.is_finite() {
+        resolve_row_widths(row, ctx, bound_width)
+    } else {
+        vec![bound_width; n]
+    };
+    for (i, (child, width)) in row.children.iter().zip(widths).enumerate() {
         if let Element::Spacer(s) = child {
             used += s.size;
         } else {
-            let size = measure_at_width(ctx, child, bound_width);
+            let size = measure_at_width(ctx, child, width);
             heights.push(size.height);
-            used += size.width;
+            used += if child.common().is_some_and(|c| c.flex.is_some()) {
+                measure_at_width(ctx, child, bound_width).width
+            } else {
+                size.width
+            };
         }
         if i + 1 < n {
             used += row.gap;

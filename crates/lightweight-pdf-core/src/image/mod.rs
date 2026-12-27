@@ -115,7 +115,7 @@ impl<'de> serde::Deserialize<'de> for Image {
             bytes_base64: String,
             #[serde(default)]
             common: Common,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "crate::text_value::optional")]
             alt: Option<String>,
         }
 

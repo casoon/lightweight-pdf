@@ -434,7 +434,7 @@ impl PdfDocument {
                 type0_ref,
                 &format!(
                     "<< /Type /Font /Subtype /Type0 /BaseFont /{base} /Encoding /Identity-H /DescendantFonts [{cid}] /ToUnicode {tu} >>",
-                    base = font.base_font,
+                    base = escape_pdf_name(&font.base_font),
                     cid = cid_ref.write(),
                     tu = to_unicode_ref.write(),
                 ),
@@ -443,7 +443,7 @@ impl PdfDocument {
                 cid_ref,
                 &format!(
                     "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {desc} /DW 1000 /W [0 [{widths}]] /CIDToGIDMap /Identity >>",
-                    base = font.base_font,
+                    base = escape_pdf_name(&font.base_font),
                     desc = descriptor_ref.write(),
                     widths = widths_str,
                 ),
@@ -452,7 +452,7 @@ impl PdfDocument {
                 descriptor_ref,
                 &format!(
                     "<< /Type /FontDescriptor /FontName /{base} /Flags {flags} /FontBBox [{bx0} {by0} {bx1} {by1}] /ItalicAngle {italic} /Ascent {ascent} /Descent {descent} /CapHeight {cap} /StemV {stemv} /FontFile2 {file} >>",
-                    base = font.base_font,
+                    base = escape_pdf_name(&font.base_font),
                     flags = Self::descriptor_flags(font),
                     bx0 = fmt_num(font.bbox.0),
                     by0 = fmt_num(font.bbox.1),
@@ -496,7 +496,7 @@ impl PdfDocument {
             for annot in &page.annotations {
                 let id = w.alloc();
                 let action = match &annot.action {
-                    PdfLinkAction::Uri(uri) => format!("/A << /S /URI /URI {} >>", format_pdf_string(uri)),
+                    PdfLinkAction::Uri(uri) => format!("/A << /S /URI /URI {} >>", format_uri(uri)),
                     PdfLinkAction::GoTo { page_index, y } => {
                         // Falls back to this annotation's own page if
                         // `page_index` is somehow out of range — a link to
@@ -781,9 +781,42 @@ fn write_outline_siblings(w: &mut PdfWriter, nodes: &[PdfOutlineNode], ref_nodes
     }
 }
 
+/// A PDF text string (ISO 32000-1 7.9.2.2): ASCII as a literal string,
+/// anything else as UTF-16BE with a byte order mark, written in hex.
 pub(crate) fn format_pdf_string(s: &str) -> String {
+    if !s.is_ascii() {
+        let hex: String = s.encode_utf16().map(|unit| format!("{unit:04X}")).collect();
+        return format!("<FEFF{hex}>");
+    }
     let escaped = s.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
     format!("({escaped})")
+}
+
+/// A `/URI` value, which is 7-bit ASCII rather than a text string: anything
+/// beyond that is percent-encoded as UTF-8.
+fn format_uri(uri: &str) -> String {
+    let mut ascii = String::with_capacity(uri.len());
+    for byte in uri.bytes() {
+        if byte.is_ascii() {
+            ascii.push(char::from(byte));
+        } else {
+            ascii.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format_pdf_string(&ascii)
+}
+
+/// Escapes `name` for use after the `/` of a PDF name (ISO 32000-1 7.3.5).
+fn escape_pdf_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        if byte.is_ascii_graphic() && !b"#()<>[]{}/%".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("#{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// Escapes the five XML predefined entities' triggers that can appear in
@@ -952,6 +985,25 @@ mod tests {
             is_bold: false,
             to_unicode: vec![(1, 'H')],
         }
+    }
+
+    #[test]
+    fn text_strings_beyond_ascii_are_utf_16() {
+        assert_eq!(format_pdf_string("Rechnung (1)"), "(Rechnung \\(1\\))");
+        assert_eq!(format_pdf_string("für €"), "<FEFF006600FC0072002020AC>");
+        assert_eq!(format_pdf_string("😀"), "<FEFFD83DDE00>");
+    }
+
+    #[test]
+    fn uris_stay_ascii() {
+        assert_eq!(format_uri("https://example.com/a?b=(1)"), "(https://example.com/a?b=\\(1\\))");
+        assert_eq!(format_uri("https://example.com/für"), "(https://example.com/f%C3%BCr)");
+    }
+
+    #[test]
+    fn names_are_escaped() {
+        assert_eq!(escape_pdf_name("SourceSans3-Subset"), "SourceSans3-Subset");
+        assert_eq!(escape_pdf_name("Brand Sans (Neu) #1/ü"), "Brand#20Sans#20#28Neu#29#20#231#2F#C3#BC");
     }
 
     #[test]

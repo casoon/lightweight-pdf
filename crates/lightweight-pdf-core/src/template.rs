@@ -18,7 +18,8 @@
 //!   `path` up in the data tree. A string that *is* exactly one
 //!   placeholder (nothing else around it) is replaced by the data value
 //!   itself, type and all — `"size": "{{style.big}}"` can resolve to a
-//!   JSON number, not just a string. A placeholder embedded in more text
+//!   JSON number, not just a string; the document's text fields accept such
+//!   a value and print it (see `text_value`). A placeholder embedded in more text
 //!   (`"Hello {{name}}"`) always produces a string.
 //! - `{"$each": "path.to.array", "template": <value>}`, wherever it
 //!   appears as an array element, expands to one copy of `template` per
@@ -74,8 +75,8 @@ pub enum MissingPlaceholder {
     /// Fail the whole render — the default: a typo'd or forgotten data
     /// field should surface immediately, not print as a blank in the PDF.
     Error,
-    /// Substitute an empty string (whole-placeholder matches become JSON
-    /// `null`) instead of failing.
+    /// Substitute an empty string instead of failing. A whole-placeholder
+    /// match becomes JSON `null`, which a text field reads as empty.
     Empty,
 }
 

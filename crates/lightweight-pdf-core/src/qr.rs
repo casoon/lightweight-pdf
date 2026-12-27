@@ -30,6 +30,7 @@ pub enum QrEcc {
 #[derive(Clone, Debug)]
 pub struct Qr {
     /// The text to encode (a URL, an EPC/GiroCode payload, ...).
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::required"))]
     pub data: String,
     /// Side length of the whole square in points, quiet zone included.
     /// Shrinks to fit when the available box is smaller.
@@ -41,6 +42,7 @@ pub struct Qr {
     /// Colour of the dark modules.
     pub color: Color,
     /// Alternate text for the code (issue #27), like `Image::alt`.
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub alt: Option<String>,
     /// `common.background` fills the whole square including the quiet zone.
     pub common: Common,
