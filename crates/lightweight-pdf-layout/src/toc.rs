@@ -30,7 +30,7 @@ use crate::font_resolver::FontResolver;
 use crate::geometry::{Constraints, Rect, Size};
 use crate::layoutable::{line_height_pt, LayoutCtx, LayoutResult, Layoutable};
 use crate::render_node::{RenderNode, StructRole};
-use crate::text::text_width_pt;
+use crate::text::{single_line_title, text_width_pt};
 use crate::warnings::LayoutWarning;
 use lightweight_pdf_core::{Align, Element, TableOfContents, TextStyle};
 use std::collections::HashMap;
@@ -71,7 +71,7 @@ fn prepare_one(element: &Element, headings: &mut Vec<TocHeading>, next_id: &mut 
             t.anchor = Some(anchor.clone());
             headings.push(TocHeading {
                 depth,
-                title: t.content.clone(),
+                title: single_line_title(&t.content),
                 anchor,
             });
             Element::Text(t)
@@ -183,6 +183,7 @@ fn entry_node(
         anchor: None,
         link_to: Some(heading.anchor.clone()),
         outline_level: None,
+        outline_title: None,
     }
 }
 
@@ -295,6 +296,13 @@ mod tests {
     }
 
     #[test]
+    fn entry_titles_are_one_line_without_soft_hyphens() {
+        let elements = vec![Element::Text(Text::new("Donau\u{AD}dampf\u{AD}schiff\r\nim  Jahr").heading1())];
+        let (_prepared, headings) = prepare_toc(&elements);
+        assert_eq!(headings[0].title, "Donaudampfschiff im Jahr");
+    }
+
+    #[test]
     fn prepare_toc_recurses_into_row_and_column_children() {
         let elements = vec![Element::Column(
             lightweight_pdf_core::Column::new().child(Text::new("Nested heading").heading1()),
@@ -321,6 +329,7 @@ mod tests {
             anchor: Some("h1".into()),
             link_to: None,
             outline_level: Some(1),
+            outline_title: Some("Heading".into()),
         };
         let pages = collect_anchor_pages(&[RenderNode::Empty, page1]);
         assert_eq!(pages.get("h1"), Some(&2), "the heading landed on the second page");

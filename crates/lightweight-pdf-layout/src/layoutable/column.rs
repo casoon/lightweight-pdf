@@ -78,6 +78,7 @@ impl Layoutable for Column {
 
             let fits_fully = natural.height <= remaining_height + EPS;
             let keep_ok = !fits_fully
+                || ctx.force_split
                 || !child.common().map(|c| c.keep_with_next).unwrap_or(false)
                 || keep_with_next_satisfied(self, ctx, i, inner.width, natural.height, remaining_height, bound_height);
 

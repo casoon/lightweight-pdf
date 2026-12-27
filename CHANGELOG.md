@@ -13,7 +13,7 @@ crates.io; all workspace crates share one version.
 
 ### Changed
 
-- **Layout crate:** `StyledWord` has a `space_before` field and `LayoutCtx` a `force_split` field; code that builds these structs of `lightweight-pdf-layout` itself has to set them.
+- **Layout crate:** `StyledWord` has a `space_before` field, `LayoutCtx` a `force_split` field and `RenderNode::TextLines` an `outline_title` field; code that builds these types of `lightweight-pdf-layout` itself has to set them.
 - **Lists:** bullets and numbers take over the font, size and colour of their item's text.
 - **Lists:** a list longer than a page continues on the next page instead of being cut off.
 - **Project site:** the start page and the package links mention the npm package `@casoon/lightweight-pdf` and the `$if` template directive.
@@ -22,8 +22,10 @@ crates.io; all workspace crates share one version.
 
 ### Fixed
 
+- **Bookmarks:** the title of a heading that wraps no longer contains hyphens or spaces from its line breaks.
 - **Fonts:** a font key with spaces or other special characters no longer produces a broken PDF.
 - **Fonts:** a `FontRegistry` without `sans-regular` no longer crashes; text that uses a missing font is reported as `MissingFont`.
+- **Headers and footers:** a short text taller than its band shows the lines that fit instead of disappearing.
 - **JavaScript:** concurrent first calls of `render()` and the other functions all succeed, and a failed load of the WASM module can be retried.
 - **JavaScript:** `measureText` and `measure` on a renderer without fonts throw an error instead of crashing the module.
 - **JSON:** the `theme` of a JSON document is applied to texts that have a `role`.
@@ -32,7 +34,9 @@ crates.io; all workspace crates share one version.
 - **Layout:** rows and lists with wrapping text in flexible children are measured at their real width, so the following content no longer overlaps them.
 - **Layout:** a document that reaches the limit of 10,000 pages reports a `ContentOverflow` warning.
 - **Metadata:** umlauts and other non-ASCII characters in the title, author, bookmarks and alt texts are readable in PDF viewers; in link URLs they are percent-encoded.
+- **Table of contents:** entries show no soft hyphens or line breaks from their headings.
 - **Tables:** a `rowspan` block that does not fit below other content moves to the next page instead of being cut off, and tables with `rowspan` no longer leave a gap below them.
+- **Tables:** a table with padding no longer cuts off its last rows at a page break.
 - **Tables:** fixed columns wider than the table are narrowed, with a warning, instead of pushing other columns out of view.
 - **Templates:** a placeholder that is a whole text (`"content": "{{number}}"`) accepts numbers and booleans, and a missing value gives an empty text if missing values are allowed.
 - **Text:** clipping a text with umlauts no longer crashes.

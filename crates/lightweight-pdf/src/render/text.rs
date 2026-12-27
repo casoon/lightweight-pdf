@@ -103,15 +103,13 @@ fn collect_headings_in_node(node: &RenderNode, page_index: usize, page_height: f
         RenderNode::Tagged { inner, .. } => collect_headings_in_node(inner, page_index, page_height, out),
         RenderNode::TextLines {
             outline_level: Some(level),
-            lines,
+            outline_title: Some(title),
             area,
             ..
         } => {
             out.push(HeadingEntry {
                 level: *level,
-                // Headings essentially never wrap, but join defensively
-                // rather than dropping continuation lines from the title.
-                title: lines.join(" "),
+                title: title.clone(),
                 page_index,
                 y: page_height - area.y,
             });

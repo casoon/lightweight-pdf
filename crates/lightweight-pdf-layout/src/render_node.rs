@@ -26,6 +26,10 @@ pub enum RenderNode {
         /// `Text::outline_level` — the PDF bookmark tree is built from
         /// these, in document order, once pagination is final.
         outline_level: Option<u8>,
+        /// The bookmark's title, set together with `outline_level`: the
+        /// text as written, since `lines` may contain hyphens and breaks
+        /// that only come from wrapping.
+        outline_title: Option<String>,
     },
     /// `Text::rich(..)` (issue #11) — the multi-style counterpart to
     /// `TextLines`. Deliberately a separate variant rather than a shape

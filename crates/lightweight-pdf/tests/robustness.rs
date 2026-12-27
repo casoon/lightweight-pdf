@@ -57,6 +57,29 @@ fn metadata_and_bookmarks_keep_their_umlauts() {
 }
 
 #[test]
+fn bookmark_titles_do_not_depend_on_how_the_heading_wraps() {
+    let mut doc = document();
+    doc.add(
+        Text::new("Donau\u{AD}dampfschifffahrts\u{AD}gesellschaft\r\nim Jahr 1829")
+            .heading1()
+            .width(150.0),
+    );
+    let bytes = doc.render().expect("should render");
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("/Title (Donaudampfschifffahrtsgesellschaft im Jahr 1829)"));
+}
+
+#[test]
+fn a_header_text_taller_than_its_band_shows_the_lines_that_fit() {
+    let mut doc = document().header(Header::new(20.0, |_| Text::new("Zeile A\nZeile B").into()));
+    doc.add(Text::new("Inhalt"));
+    let (bytes, warnings) = doc.render_with_diagnostics().expect("should render");
+    assert!(warnings.iter().any(|w| w.kind == LayoutWarningKind::HeaderFooterOverflow));
+    let text = support::pdftotext(&bytes).unwrap();
+    assert!(text.contains("Zeile A") && !text.contains("Zeile B"), "got: {text}");
+}
+
+#[test]
 fn rich_text_puts_no_space_before_punctuation() {
     let normal = TextStyle::default();
     let bold = TextStyle::default().font(FontKey::SANS_BOLD);

@@ -6,7 +6,8 @@ use super::{LayoutCtx, LayoutResult, Layoutable};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::render_node::RenderNode;
 use crate::text::{
-    hyphenated_content, join_wrapped_lines, text_width_pt, wrap_spans, wrap_text, wrap_text_marking_breaks, LineBreak, RichLine,
+    hyphenated_content, join_wrapped_lines, single_line_title, text_width_pt, wrap_spans, wrap_text, wrap_text_marking_breaks, LineBreak,
+    RichLine,
 };
 use crate::warnings::{LayoutWarning, LayoutWarningKind};
 use lightweight_pdf_core::{Align, Common, Element, Line, Overflow, Rect as RectElement, Spacer, Span, Text, TextStyle};
@@ -24,9 +25,8 @@ fn max_lines_fitting(area_height: f32, lh: f32, available: usize) -> usize {
 
 /// How many of a paragraph's `total` lines go before the page break when
 /// `fitting` of them have room; 0 moves the whole paragraph to the next page
-/// (widow/orphan rule). With `force` the paragraph already starts at the top
-/// of a page and got no line placed — moving it again would never end, so it
-/// is split wherever the page is full.
+/// (widow/orphan rule). With `force` moving it is no way out (see
+/// `LayoutCtx::force_split`), so it is split wherever the space ends.
 fn paragraph_split(total: usize, fitting: usize, force: bool) -> usize {
     let split_at = if total < 2 * WIDOW_ORPHAN_N || fitting < WIDOW_ORPHAN_N {
         // Short paragraph, or an orphan (too few lines before the break).
@@ -43,7 +43,8 @@ fn paragraph_split(total: usize, fitting: usize, force: bool) -> usize {
 }
 
 /// The least height at which laying `text` out places any of it: the whole
-/// box if the widow/orphan rule never splits it, otherwise its first lines.
+/// box if the widow/orphan rule never splits it, otherwise its first lines —
+/// or just one if the split is forced.
 /// `natural_height` is what `Text::measure` returned for the same width.
 pub(super) fn text_min_unit(ctx: &LayoutCtx, text: &Text, width: f32, natural_height: f32) -> f32 {
     if text.common.height.is_some() {
@@ -57,7 +58,9 @@ pub(super) fn text_min_unit(ctx: &LayoutCtx, text: &Text, width: f32, natural_he
             vec![line_height_pt(&text.style); lines]
         }
     };
-    if heights.len() < 2 * WIDOW_ORPHAN_N {
+    if ctx.force_split {
+        heights.first().copied().unwrap_or(0.0) + 2.0 * text.common.padding
+    } else if heights.len() < 2 * WIDOW_ORPHAN_N {
         natural_height
     } else {
         heights[..WIDOW_ORPHAN_N].iter().sum::<f32>() + 2.0 * text.common.padding
@@ -87,6 +90,7 @@ struct TextLinks {
     anchor: Option<String>,
     link_to: Option<String>,
     outline_level: Option<u8>,
+    outline_title: Option<String>,
 }
 
 impl TextLinks {
@@ -96,6 +100,7 @@ impl TextLinks {
             anchor: text.anchor.clone(),
             link_to: text.link_to.clone(),
             outline_level: text.outline_level,
+            outline_title: text.outline_level.map(|_| single_line_title(&text.content)),
         }
     }
 }
@@ -114,6 +119,7 @@ fn text_lines_node(area: Rect, style: TextStyle, wrapped: WrappedLines, lh: f32,
             anchor: links.anchor,
             link_to: links.link_to,
             outline_level: links.outline_level,
+            outline_title: links.outline_title,
         },
     )
 }
@@ -208,7 +214,7 @@ fn layout_plain_text(text: &Text, ctx: &LayoutCtx, area: Rect, warnings: &mut Ve
         };
     }
     if split_at > fitting {
-        // Forced: not even one line fits the page.
+        // Forced: there is no room for even one line.
         push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&text.content));
     }
 
@@ -355,7 +361,7 @@ fn layout_rich_text(
     }
 
     if split_at > fitting {
-        // Forced: not even one line fits the page.
+        // Forced: there is no room for even one line.
         push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&text.content));
     }
 

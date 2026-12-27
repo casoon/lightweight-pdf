@@ -96,9 +96,10 @@ fn layout_band(el: &Element, area: Rect, ctx: &LayoutCtx, warnings: &mut Vec<Lay
             "Header/Footer content taller than reserved band",
         );
     }
-    // Header/Footer never spans pages: keep whatever fit, the overflow
+    // Header/Footer never spans pages: keep whatever fits, the overflow
     // warning above already flagged the clipped remainder.
-    coerce_to_fit(el.layout(ctx, area, warnings, page))
+    let forced = LayoutCtx { force_split: true, ..*ctx };
+    coerce_to_fit(el.layout(&forced, area, warnings, page))
 }
 
 pub fn paginate(doc: &Document, ctx: &LayoutCtx) -> PaginatedDocument {
@@ -224,6 +225,49 @@ mod tests {
         fn metrics(&self, _key: lightweight_pdf_core::FontKey) -> &dyn crate::font_resolver::FontMetrics {
             &FixedMetrics
         }
+    }
+
+    /// The text lines a 25pt band shows of `el` (10pt per line).
+    fn band_lines(el: impl Into<Element>) -> (Vec<String>, Vec<LayoutWarningKind>) {
+        fn collect(node: &RenderNode, out: &mut Vec<String>) {
+            match node {
+                RenderNode::Tagged { inner, .. } => collect(inner, out),
+                RenderNode::Group { children, .. } => children.iter().for_each(|c| collect(c, out)),
+                RenderNode::TextLines { lines, .. } => out.extend(lines.iter().cloned()),
+                _ => {}
+            }
+        }
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 25.0,
+        };
+        let mut warnings = Vec::new();
+        let node = layout_band(&el.into(), area, &LayoutCtx::new(&FixedResolver), &mut warnings, 1);
+        let mut lines = Vec::new();
+        collect(&node, &mut lines);
+        (lines, warnings.into_iter().map(|w| w.kind).collect())
+    }
+
+    fn line(content: &str) -> lightweight_pdf_core::Text {
+        lightweight_pdf_core::Text::new(content).size(10.0).line_height(1.0)
+    }
+
+    #[test]
+    fn a_band_shows_the_lines_that_fit_of_a_short_text() {
+        let (lines, warnings) = band_lines(line("a\nb\nc"));
+        assert_eq!(lines, vec!["a", "b"]);
+        assert_eq!(warnings, vec![LayoutWarningKind::HeaderFooterOverflow]);
+    }
+
+    #[test]
+    fn a_band_shows_what_fits_of_a_column() {
+        let (lines, _) = band_lines(Column::new().child(line("name").keep_with_next()).child(line("street\ncity")));
+        assert_eq!(lines, vec!["name", "street"]);
+        // No room for the second text, but the first one stays.
+        let (lines, _) = band_lines(Column::new().child(line("a\nb").keep_with_next()).child(line("c")));
+        assert_eq!(lines, vec!["a", "b"]);
     }
 
     #[test]

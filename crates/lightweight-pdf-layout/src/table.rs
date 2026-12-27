@@ -761,7 +761,8 @@ impl Layoutable for Table {
                     ..self.common
                 },
             };
-            let current = wrap_children(area, cursor_y, &self.common, rendered);
+            let outer_height = cursor_y + 2.0 * self.common.padding;
+            let current = wrap_children(area, outer_height, &self.common, rendered);
             return LayoutResult::Split {
                 current,
                 remainder: Element::Table(remainder),
@@ -872,6 +873,30 @@ mod tests {
         assert_eq!(pages.len(), 2);
         assert!(warnings.is_empty(), "nothing may be clipped: {warnings:?}");
     }
+
+    #[test]
+    fn a_padded_table_keeps_its_padding_when_it_splits() {
+        let rows: Vec<Vec<Element>> = (0..10)
+            .map(|i| vec![TextEl::new(format!("r{i}")).size(10.0).line_height(1.0).into()])
+            .collect();
+        let mut table = Table::new().columns([TableColumn::flex(1.0)]).cell_padding(0.0).rows(rows);
+        table.common.padding = 10.0;
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 60.0,
+        };
+        let LayoutResult::Split { current, .. } = table.layout(&ctx(), area, &mut Vec::new(), 1) else {
+            panic!("expected Split");
+        };
+        let RenderNode::Group { area: outer, children, .. } = current.untagged() else {
+            panic!("expected Group");
+        };
+        // 4 rows of 10pt between 10pt of padding above and below.
+        assert_eq!((children.len(), outer.height), (4, 60.0));
+    }
+
     fn ctx() -> LayoutCtx<'static> {
         LayoutCtx::new(&FixedResolver)
     }
