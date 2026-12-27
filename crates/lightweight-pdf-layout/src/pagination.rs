@@ -48,7 +48,21 @@ pub fn paginate_body(children: &[Element], body_area: Rect, ctx: &LayoutCtx, war
     let mut pages = Vec::new();
     let mut page_num = 1usize;
     loop {
-        match remaining.layout(ctx, body_area, warnings, page_num) {
+        let mut result = remaining.layout(ctx, body_area, warnings, page_num);
+        if matches!(
+            result,
+            LayoutResult::Split {
+                current: RenderNode::Empty,
+                ..
+            }
+        ) {
+            // Nothing placed on a whole empty page: the next one would look
+            // the same. (A leading `PageBreak` also ends up here and gives
+            // the same empty page again.)
+            let forced = LayoutCtx { force_split: true, ..*ctx };
+            result = remaining.layout(&forced, body_area, warnings, page_num);
+        }
+        match result {
             LayoutResult::Fit(node) => {
                 pages.push(node);
                 break;
@@ -58,6 +72,12 @@ pub fn paginate_body(children: &[Element], body_area: Rect, ctx: &LayoutCtx, war
                 remaining = remainder;
                 page_num += 1;
                 if page_num > HARD_PAGE_LIMIT {
+                    push_warning(
+                        warnings,
+                        LayoutWarningKind::ContentOverflow,
+                        HARD_PAGE_LIMIT,
+                        format!("document longer than {HARD_PAGE_LIMIT} pages, the rest was dropped"),
+                    );
                     break;
                 }
             }
@@ -108,6 +128,7 @@ pub fn paginate(doc: &Document, ctx: &LayoutCtx) -> PaginatedDocument {
         resolver: ctx.resolver,
         toc_headings: &toc_headings,
         toc_heading_pages: None,
+        force_split: false,
     };
     let pass1_pages = paginate_body(&prepared_children, body_area, &ctx1, &mut pass1_warnings);
     let total_pages = pass1_pages.len().max(1);
@@ -123,6 +144,7 @@ pub fn paginate(doc: &Document, ctx: &LayoutCtx) -> PaginatedDocument {
         resolver: ctx.resolver,
         toc_headings: &toc_headings,
         toc_heading_pages: Some(&toc_heading_pages),
+        force_split: false,
     };
     let pass2_pages = paginate_body(&prepared_children, body_area, ctx, &mut warnings);
 

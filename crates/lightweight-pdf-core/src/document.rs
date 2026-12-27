@@ -45,10 +45,15 @@ pub enum Orientation {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default)]
 pub struct DocumentMetadata {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub title: Option<String>,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub author: Option<String>,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub subject: Option<String>,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub keywords: Option<String>,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::optional"))]
     pub creator: Option<String>,
     pub creation_date: Option<PdfDate>,
     pub mod_date: Option<PdfDate>,
@@ -616,13 +621,21 @@ impl std::error::Error for DocumentJsonError {
 #[cfg(feature = "serde")]
 impl Document {
     /// Parses `{"schema_version": N, "document": { .. }}`. Unknown fields
-    /// anywhere in the tree are a clear error, never silently dropped.
+    /// anywhere in the tree are a clear error, never silently dropped. With a
+    /// `theme`, every body text that has a `role` takes that role's style.
     pub fn from_json(json: &str) -> Result<Document, DocumentJsonError> {
         let schema: DocumentSchema = serde_json::from_str(json).map_err(DocumentJsonError::Json)?;
         if schema.schema_version != CURRENT_SCHEMA_VERSION {
             return Err(DocumentJsonError::UnsupportedSchemaVersion(schema.schema_version));
         }
         let mut doc = schema.document;
+        // The same step `Document::add` does. Header and footer stay out of
+        // it, as they do for a `Document` built in Rust.
+        if let Some(theme) = &doc.theme {
+            for element in &mut doc.children {
+                crate::theme::apply_theme(element, theme);
+            }
+        }
         if let Some(spec) = doc.header_spec.take() {
             doc.header = Some(Header::from_element(spec.height, spec.content));
             doc.header_visible_from = spec.visible_from;
@@ -724,6 +737,59 @@ mod json_tests {
             message.contains("typo_field") || message.contains("unknown field"),
             "expected the error to mention the unknown field, got: {message}"
         );
+    }
+
+    #[test]
+    fn from_json_resolves_text_roles_against_the_theme() {
+        let mut theme = crate::theme::Theme::default();
+        theme.body.size = 40.0;
+        theme.heading1.size = 50.0;
+        let theme = serde_json::to_string(&theme).unwrap();
+        let json = format!(
+            r#"{{"schema_version":1,"document":{{"page_format":"A4","theme":{theme},"children":[
+                {{"type":"text","content":"a","role":"body"}},
+                {{"type":"column","children":[{{"type":"text","content":"b","role":"heading1"}}]}},
+                {{"type":"text","content":"c","style":{{"size":9.0}}}}
+            ]}}}}"#
+        );
+        let doc = Document::from_json(&json).expect("themed document should parse");
+        let size = |element: &Element| match element {
+            Element::Text(t) => t.style.size,
+            other => panic!("expected Text, got {other:?}"),
+        };
+        assert_eq!(size(&doc.children[0]), 40.0);
+        let Element::Column(column) = &doc.children[1] else {
+            panic!("expected Column");
+        };
+        assert_eq!(size(&column.children[0]), 50.0);
+        assert_eq!(size(&doc.children[2]), 9.0, "text without a role keeps its own style");
+    }
+
+    #[test]
+    fn whole_placeholders_fill_text_fields_with_any_scalar() {
+        let template = r#"{"schema_version":1,"document":{"page_format":"A4","metadata":{"title":"{{nr}}"},"children":[
+            {"type":"text","content":"{{nr}}"},
+            {"type":"text","content":"{{price}}"},
+            {"type":"text","content":"{{paid}}"},
+            {"type":"text","content":"","spans":[{"text":"{{nr}}"}]},
+            {"type":"text","content":"{{missing}}","url":"{{missing}}"}
+        ]}}"#;
+        let data = r#"{"nr":2026,"price":12.5,"paid":true}"#;
+        let doc = Document::from_template(template, data, crate::template::MissingPlaceholder::Empty).expect("scalars are valid text");
+        let texts: Vec<&Text> = doc
+            .children
+            .iter()
+            .map(|e| match e {
+                Element::Text(t) => t,
+                other => panic!("expected Text, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(doc.metadata.title.as_deref(), Some("2026"));
+        assert_eq!(texts[0].content, "2026");
+        assert_eq!(texts[1].content, "12.5");
+        assert_eq!(texts[2].content, "true");
+        assert_eq!(texts[3].spans.as_ref().unwrap()[0].text, "2026");
+        assert_eq!((texts[4].content.as_str(), texts[4].url.as_deref()), ("", None));
     }
 
     #[test]

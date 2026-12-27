@@ -39,6 +39,9 @@ versioned:
   `{...}` stays as written. Example, a footer from page 2 on:
   `"footer": { "height": 20.0, "visible_from": 2, "content": { "type": "text", "content": "Page {page} of {total_pages}" } }`.
   In a template, write the placeholders with single braces: `{{...}}` is the template syntax.
+- `theme` applies to the texts in `children` that name a role, for example
+  `{ "type": "text", "content": "…", "role": "heading1" }`; the role's style then replaces the text's
+  own `style`, except for `align`. Texts without a `role`, headers and footers keep their own style.
 - A header or footer written in Rust as a closure (`Header::new`, `Footer::new`) cannot be represented;
   `to_json()` refuses it rather than dropping it. Build it with `Header::from_element` or
   `Footer::from_element` to keep it writable to JSON.
@@ -68,8 +71,9 @@ template document against a separate data document – no Rust code needed for t
 ```
 
 - `"{{path.to.value}}"` as the entire string value resolves to the data's own JSON type – a number
-  stays a number. Embedded in more text, it is always a string.
-- A missing path is an error by default; `MissingPlaceholder::Empty` resolves it to an empty string
+  stays a number. Text fields such as `content` print a number or boolean as text. Embedded in more
+  text, it is always a string.
+- A missing path is an error by default; `MissingPlaceholder::Empty` resolves it to an empty text
   instead.
 - `{"$each": "items", "template": <value>}` as an array element expands to one copy of `template`
   per element of `items`. Inside, the element's own fields resolve first, then the outer data.

@@ -200,7 +200,10 @@ impl Layoutable for TableOfContents {
     fn layout(&self, ctx: &LayoutCtx, area: Rect, _warnings: &mut Vec<LayoutWarning>, _page: usize) -> LayoutResult {
         let entries: Vec<&TocHeading> = matching_headings(ctx, self).collect();
         let lh = line_height_pt(&self.style);
-        let max_fit = (((area.height + 0.01) / lh).floor().max(0.0) as usize).min(entries.len());
+        let min_fit = usize::from(ctx.force_split);
+        let max_fit = (((area.height + 0.01) / lh).floor().max(0.0) as usize)
+            .max(min_fit)
+            .min(entries.len());
 
         let rendered: Vec<RenderNode> = entries[..max_fit]
             .iter()

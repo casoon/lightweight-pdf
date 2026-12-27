@@ -12,6 +12,8 @@ mod style;
 mod table;
 #[cfg(feature = "serde")]
 mod template;
+#[cfg(feature = "serde")]
+mod text_value;
 mod theme;
 mod watermark;
 

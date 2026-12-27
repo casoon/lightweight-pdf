@@ -19,28 +19,38 @@ const EPS: f32 = 0.01;
 /// proportionally among flex columns by weight (taffy `flex-grow`
 /// analogy). The last flex column absorbs any float-rounding remainder so
 /// the widths sum *exactly* to `available_width` (phase-3 DoD).
+///
+/// Fixed columns that leave no room (see [`fixed_columns_too_wide`]) give
+/// way: every flex column gets an equal share of the table and the fixed ones
+/// shrink proportionally into the rest, so no column is lost.
 fn resolve_column_widths(columns: &[TableColumn], available_width: f32) -> Vec<f32> {
-    let fixed_total: f32 = columns
-        .iter()
-        .filter_map(|c| match c.width {
-            ColumnWidth::Fixed(w) => Some(w),
-            ColumnWidth::Flex(_) => None,
-        })
-        .sum();
-    let flex_sum: f32 = columns
-        .iter()
-        .filter_map(|c| match c.width {
-            ColumnWidth::Flex(w) => Some(w),
-            ColumnWidth::Fixed(_) => None,
-        })
-        .sum();
-    let leftover = (available_width - fixed_total).max(0.0);
+    let (mut fixed_total, mut flex_sum, mut flex_count) = (0.0f32, 0.0f32, 0usize);
+    for c in columns {
+        match c.width {
+            ColumnWidth::Fixed(w) => fixed_total += w,
+            ColumnWidth::Flex(w) => {
+                flex_sum += w;
+                flex_count += 1;
+            }
+        }
+    }
+    let too_wide = fixed_columns_too_wide(columns, available_width);
+    let leftover = if too_wide {
+        available_width * flex_count as f32 / columns.len() as f32
+    } else {
+        (available_width - fixed_total).max(0.0)
+    };
+    let fixed_scale = if too_wide {
+        (available_width - leftover) / fixed_total
+    } else {
+        1.0
+    };
 
     let mut widths = Vec::with_capacity(columns.len());
     let mut last_flex_idx = None;
     for (i, c) in columns.iter().enumerate() {
         match c.width {
-            ColumnWidth::Fixed(w) => widths.push(w),
+            ColumnWidth::Fixed(w) => widths.push(w * fixed_scale),
             ColumnWidth::Flex(weight) => {
                 widths.push(if flex_sum > 0.0 { leftover * (weight / flex_sum) } else { 0.0 });
                 last_flex_idx = Some(i);
@@ -52,6 +62,20 @@ fn resolve_column_widths(columns: &[TableColumn], available_width: f32) -> Vec<f
         widths[i] += available_width - sum;
     }
     widths
+}
+
+/// Whether the fixed columns are wider than the table, or fill it completely
+/// although there are flex columns.
+fn fixed_columns_too_wide(columns: &[TableColumn], available_width: f32) -> bool {
+    let mut has_flex = false;
+    let mut fixed_total = 0.0f32;
+    for c in columns {
+        match c.width {
+            ColumnWidth::Fixed(w) => fixed_total += w,
+            ColumnWidth::Flex(_) => has_flex = true,
+        }
+    }
+    fixed_total > 0.0 && (fixed_total > available_width + EPS || (has_flex && fixed_total > available_width - EPS))
 }
 
 fn measure_row_height(ctx: &LayoutCtx, cells: &[TableCell], col_widths: &[f32], cell_padding: f32, min_height: f32) -> f32 {
@@ -86,15 +110,36 @@ fn header_row_height(ctx: &LayoutCtx, table: &Table, col_widths: &[f32]) -> f32 
 /// The smallest worthwhile placement for a `Table` when there's already
 /// other content on the page (used by `Column`'s "is it worth starting
 /// here" check, mirroring `Text`'s per-line granularity instead of
-/// treating a whole table as one atomic block).
+/// treating a whole table as one atomic block): the header plus the first
+/// block of rows, which a `rowspan` keeps together.
 pub fn table_min_unit(ctx: &LayoutCtx, table: &Table, width: f32) -> f32 {
     let col_widths = resolve_column_widths(&table.columns, (width - 2.0 * table.common.padding).max(0.0));
-    let first_row_h = table
-        .rows
-        .first()
-        .map(|r| measure_row_height(ctx, r, &col_widths, table.cell_padding, table.min_row_height.unwrap_or(0.0)))
-        .unwrap_or(0.0);
-    header_row_height(ctx, table, &col_widths) + first_row_h
+    // Only the rows the first block can reach, not the whole table.
+    let mut end = table.rows.len().min(1);
+    let mut row = 0;
+    while row < end {
+        let reach = table.rows[row].iter().map(|cell| cell.rowspan).max().unwrap_or(1);
+        end = end.max(row + reach).min(table.rows.len());
+        row += 1;
+    }
+    header_row_height(ctx, table, &col_widths)
+        + body_row_heights(ctx, table, &table.rows[..end], &col_widths).iter().sum::<f32>()
+        + 2.0 * table.common.padding
+}
+
+/// Every body row's final height, `rowspan` cells included, for callers that
+/// only measure.
+fn body_row_heights(ctx: &LayoutCtx, table: &Table, rows: &[Vec<TableCell>], col_widths: &[f32]) -> Vec<f32> {
+    // Dropped cells are reported once, by `Table::layout`.
+    let (placements, _) = plan_grid(rows, table.columns.len(), &mut Vec::new(), 0);
+    resolved_row_heights(ctx, table, &placements, rows.len(), col_widths)
+}
+
+fn resolved_row_heights(ctx: &LayoutCtx, table: &Table, placements: &[CellPlacement], num_rows: usize, col_widths: &[f32]) -> Vec<f32> {
+    let min_height = table.min_row_height.unwrap_or(0.0);
+    let mut heights = natural_row_heights(ctx, placements, num_rows, col_widths, table.cell_padding, min_height);
+    apply_rowspan_deficits(ctx, placements, &mut heights, col_widths, table.cell_padding);
+    heights
 }
 
 /// A cell's vertical alignment: cell beats column beats table (the same
@@ -593,10 +638,7 @@ impl Layoutable for Table {
     fn measure(&self, ctx: &LayoutCtx, constraints: Constraints) -> Size {
         let (width, inner_width) = resolve_bound(self.common.width, constraints.max_width, self.common.padding);
         let col_widths = resolve_column_widths(&self.columns, inner_width);
-        let mut total = header_row_height(ctx, self, &col_widths);
-        for row in &self.rows {
-            total += measure_row_height(ctx, row, &col_widths, self.cell_padding, self.min_row_height.unwrap_or(0.0));
-        }
+        let total = header_row_height(ctx, self, &col_widths) + body_row_heights(ctx, self, &self.rows, &col_widths).iter().sum::<f32>();
         Size {
             width,
             height: resolve_auto_size(self.common.height, total, self.common.padding),
@@ -607,6 +649,14 @@ impl Layoutable for Table {
         let (inner, bound_height) = shrink_and_bound_height(area, self.common.height, self.common.padding);
         let col_widths = resolve_column_widths(&self.columns, inner.width);
         let header_height = header_row_height(ctx, self, &col_widths);
+        if fixed_columns_too_wide(&self.columns, inner.width) && self.row_offset == 0 {
+            push_warning(
+                warnings,
+                LayoutWarningKind::ContentOverflow,
+                page,
+                "fixed table columns wider than the table — columns narrowed to fit",
+            );
+        }
 
         let mut rendered = Vec::new();
         let mut cursor_y = 0.0f32;
@@ -630,15 +680,7 @@ impl Layoutable for Table {
         }
 
         let (placements, is_continuation) = plan_grid(&self.rows, self.columns.len(), warnings, page);
-        let mut row_heights = natural_row_heights(
-            ctx,
-            &placements,
-            self.rows.len(),
-            &col_widths,
-            self.cell_padding,
-            self.min_row_height.unwrap_or(0.0),
-        );
-        apply_rowspan_deficits(ctx, &placements, &mut row_heights, &col_widths, self.cell_padding);
+        let row_heights = resolved_row_heights(ctx, self, &placements, self.rows.len(), &col_widths);
         let row_backgrounds: Vec<Option<Color>> = (0..self.rows.len())
             .map(|i| self.striped.filter(|_| (self.row_offset + i) % 2 == 1))
             .collect();
@@ -757,6 +799,78 @@ mod tests {
         fn metrics(&self, _key: lightweight_pdf_core::FontKey) -> &dyn crate::font_resolver::FontMetrics {
             &FixedMetrics
         }
+    }
+
+    #[test]
+    fn fixed_columns_that_leave_no_room_shrink_so_every_column_stays_visible() {
+        let columns = [TableColumn::fixed(300.0), TableColumn::flex(1.0), TableColumn::fixed(150.0)];
+        let widths = resolve_column_widths(&columns, 300.0);
+        assert_eq!(widths, vec![400.0 / 3.0, 100.0, 200.0 / 3.0]);
+        // Without a flex column the fixed ones shrink proportionally.
+        let widths = resolve_column_widths(&[TableColumn::fixed(300.0), TableColumn::fixed(100.0)], 200.0);
+        assert_eq!(widths, vec![150.0, 50.0]);
+        // Columns that fit keep their width.
+        let widths = resolve_column_widths(&columns, 500.0);
+        assert_eq!(widths, vec![300.0, 50.0, 150.0]);
+
+        let table = Table::new().columns(columns).rows(vec![vec!["a", "b", "c"]]);
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 300.0,
+            height: 100.0,
+        };
+        let mut warnings = Vec::new();
+        table.layout(&LayoutCtx::new(&FixedResolver), area, &mut warnings, 1);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].kind, LayoutWarningKind::ContentOverflow);
+    }
+
+    /// Five rows of one 10pt line each; a `rowspan` in the first column
+    /// covers the first `span` of them.
+    fn rowspan_table(span: usize) -> Table {
+        let text = |s: &str| TextEl::new(s).size(10.0).line_height(1.0);
+        let mut rows = vec![vec![TableCell::new(text("group")).rowspan(span), TableCell::new(text("wide text"))]];
+        for i in 1..5 {
+            let mut row = vec![TableCell::new(text("wide text"))];
+            if i >= span {
+                row.insert(0, TableCell::new(text("x")));
+            }
+            rows.push(row);
+        }
+        Table::new()
+            .cell_padding(0.0)
+            .columns([TableColumn::fixed(30.0), TableColumn::fixed(100.0)])
+            .rows(rows)
+    }
+
+    #[test]
+    fn measured_height_respects_columns_blocked_by_a_rowspan() {
+        // Measured in the narrow first column, "wide text" would take 2 lines.
+        let constraints = Constraints {
+            max_width: 130.0,
+            max_height: f32::INFINITY,
+        };
+        let size = rowspan_table(3).measure(&LayoutCtx::new(&FixedResolver), constraints);
+        assert_eq!(size.height, 50.0);
+    }
+
+    #[test]
+    fn a_rowspan_block_that_does_not_fit_below_other_content_moves_to_the_next_page() {
+        let children = vec![
+            Element::Rect(lightweight_pdf_core::Rect::new().height(40.0)),
+            Element::Table(rowspan_table(4)),
+        ];
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 130.0,
+            height: 60.0,
+        };
+        let mut warnings = Vec::new();
+        let pages = crate::pagination::paginate_body(&children, area, &LayoutCtx::new(&FixedResolver), &mut warnings);
+        assert_eq!(pages.len(), 2);
+        assert!(warnings.is_empty(), "nothing may be clipped: {warnings:?}");
     }
     fn ctx() -> LayoutCtx<'static> {
         LayoutCtx::new(&FixedResolver)

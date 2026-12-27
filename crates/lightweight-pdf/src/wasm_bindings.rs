@@ -79,6 +79,17 @@ pub struct LightweightPdf {
     fonts: FontRegistry,
 }
 
+impl LightweightPdf {
+    /// Measuring needs at least one font, like rendering, but has no
+    /// `RenderError` of its own to say so.
+    fn require_fonts(&self) -> Result<(), JsError> {
+        if self.fonts.is_empty() {
+            return Err(to_js_error(crate::RenderError::NoFontsRegistered));
+        }
+        Ok(())
+    }
+}
+
 impl Default for LightweightPdf {
     fn default() -> Self {
         Self::new()
@@ -156,6 +167,7 @@ impl LightweightPdf {
     /// Returns `{ width, height, lines }`.
     #[wasm_bindgen(js_name = measureText)]
     pub fn measure_text(&self, text: &str, style_json: &str, max_width: f32) -> Result<JsValue, JsError> {
+        self.require_fonts()?;
         let style: TextStyle = if style_json.is_empty() {
             TextStyle::default()
         } else {
@@ -169,6 +181,7 @@ impl LightweightPdf {
     /// Returns `{ width, height }`.
     #[wasm_bindgen(js_name = measureElement)]
     pub fn measure_element(&self, element_json: &str, max_width: f32) -> Result<JsValue, JsError> {
+        self.require_fonts()?;
         let element: Element = serde_json::from_str(element_json).map_err(to_js_error)?;
         let m = self.fonts.measure_element(&element, max_width);
         serde_wasm_bindgen::to_value(&m).map_err(to_js_error)

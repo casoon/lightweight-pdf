@@ -55,8 +55,9 @@ const { bytes, warnings } = await renderWithDiagnostics(document);
 ## Font registration
 
 ```ts
-import { LightweightPdf } from "@casoon/lightweight-pdf";
+import { init, LightweightPdf } from "@casoon/lightweight-pdf";
 
+await init(); // loads the WASM module; render() and friends do this themselves
 const renderer = LightweightPdf.withDefaultFonts(); // bundled Source Sans 3
 // or: const renderer = new LightweightPdf(); renderer.registerFont("sans-regular", fontBytes);
 // Source Sans 3 Medium is not bundled in this package; register it yourself if needed:

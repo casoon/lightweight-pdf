@@ -57,8 +57,9 @@ always matches what the Rust side accepts. The format itself is described in
 ### Diagnostics, fonts and templates
 
 ```ts
-import { LightweightPdf } from "@casoon/lightweight-pdf";
+import { init, LightweightPdf } from "@casoon/lightweight-pdf";
 
+await init(); // loads the WASM module; render() and friends do this themselves
 const renderer = LightweightPdf.withDefaultFonts(); // bundled Source Sans 3
 // or: const renderer = new LightweightPdf(); renderer.registerFont("sans-regular", fontBytes);
 

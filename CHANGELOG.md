@@ -6,11 +6,41 @@ crates.io; all workspace crates share one version.
 
 ## [Unreleased]
 
+### Added
+
+- **JavaScript:** `init()` loads the WASM module for direct use of the `LightweightPdf` class. Details:
+  [WASM and JavaScript](https://casoon.github.io/lightweight-pdf/docs/guides/wasm/).
+
 ### Changed
 
+- **Layout crate:** `StyledWord` has a `space_before` field and `LayoutCtx` a `force_split` field; code that builds these structs of `lightweight-pdf-layout` itself has to set them.
+- **Lists:** bullets and numbers take over the font, size and colour of their item's text.
+- **Lists:** a list longer than a page continues on the next page instead of being cut off.
 - **Project site:** the start page and the package links mention the npm package `@casoon/lightweight-pdf` and the `$if` template directive.
 - **Pages:** the project site uses the current shared theme (0.30.4).
 - **Pages:** the footer links the matching CASOON service page.
+
+### Fixed
+
+- **Fonts:** a font key with spaces or other special characters no longer produces a broken PDF.
+- **Fonts:** a `FontRegistry` without `sans-regular` no longer crashes; text that uses a missing font is reported as `MissingFont`.
+- **JavaScript:** concurrent first calls of `render()` and the other functions all succeed, and a failed load of the WASM module can be retried.
+- **JavaScript:** `measureText` and `measure` on a renderer without fonts throw an error instead of crashing the module.
+- **JSON:** the `theme` of a JSON document is applied to texts that have a `role`.
+- **Layout:** `Column::align` moves texts, images and QR codes that have no explicit width.
+- **Layout:** `keep_with_next` keeps a heading together with a paragraph that cannot be split and with a heading that follows it.
+- **Layout:** rows and lists with wrapping text in flexible children are measured at their real width, so the following content no longer overlaps them.
+- **Layout:** a document that reaches the limit of 10,000 pages reports a `ContentOverflow` warning.
+- **Metadata:** umlauts and other non-ASCII characters in the title, author, bookmarks and alt texts are readable in PDF viewers; in link URLs they are percent-encoded.
+- **Tables:** a `rowspan` block that does not fit below other content moves to the next page instead of being cut off, and tables with `rowspan` no longer leave a gap below them.
+- **Tables:** fixed columns wider than the table are narrowed, with a warning, instead of pushing other columns out of view.
+- **Templates:** a placeholder that is a whole text (`"content": "{{number}}"`) accepts numbers and booleans, and a missing value gives an empty text if missing values are allowed.
+- **Text:** clipping a text with umlauts no longer crashes.
+- **Text:** a short paragraph taller than the page is split instead of producing 10,000 empty pages.
+- **Text:** line breaks survive a page break, and hyphenated words are joined correctly.
+- **Text:** `Text::rich` no longer puts a space between adjacent spans, such as before a comma.
+- **Text:** padding, background, border and corner radius of a `Text` are drawn.
+- **Text:** Windows line endings and tabs no longer show up as empty boxes.
 
 ## [0.6.0] - 2026-12-10
 

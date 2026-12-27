@@ -31,8 +31,8 @@ fn collect_chars_in_node(node: &RenderNode, used: &mut HashMap<FontKey, BTreeSet
                     let set = used.entry(word.style.font).or_default();
                     set.extend(word.text.chars());
                     // `render_rich_text_lines` advances by this font's space
-                    // before every word but the first; words never contain
-                    // one, so it has to be embedded explicitly.
+                    // between words; words never contain one, so it has to
+                    // be embedded explicitly.
                     set.insert(' ');
                 }
             }
@@ -335,7 +335,7 @@ pub(super) fn render_rich_text_lines(area: &Rect, align: Align, lines: &[RichLin
             let mut natural_width = 0.0f32;
             for (i, word) in line.words.iter().enumerate() {
                 if let Some((font, _)) = font_resource(ctx.embedded, word.style.font) {
-                    if i > 0 {
+                    if i > 0 && word.space_before {
                         natural_width += line_width_pt(font, word.style.size, " ");
                     }
                     natural_width += line_width_pt(font, word.style.size, &word.text);
@@ -347,7 +347,7 @@ pub(super) fn render_rich_text_lines(area: &Rect, align: Align, lines: &[RichLin
                 let Some((font, resource)) = font_resource(ctx.embedded, word.style.font) else {
                     continue; // nothing usable subset for this word's font (defensive only)
                 };
-                if i > 0 {
+                if i > 0 && word.space_before {
                     cursor_x += line_width_pt(font, word.style.size, " ");
                 }
                 let bytes = encode_cid(&word.text, &font.char_to_gid);
@@ -529,6 +529,7 @@ mod tests {
         let word = |text: &str, font| StyledWord {
             text: text.to_string(),
             style: TextStyle::new().font(font),
+            space_before: true,
         };
         let node = RenderNode::RichTextLines {
             area: Rect {

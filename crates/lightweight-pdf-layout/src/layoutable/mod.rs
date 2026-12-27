@@ -15,8 +15,8 @@ mod row;
 mod shared;
 
 pub(crate) use shared::{
-    clip_to_fixed_height, coerce_to_fit, coerce_to_fit_and_warn, finish_fit, line_height_pt, measure_at_width, push_warning,
-    resolve_auto_size, resolve_bound, shrink_and_bound_height, wrap_children,
+    clip_to_fixed_height, coerce_to_fit, finish_fit, line_height_pt, measure_at_width, push_warning, resolve_auto_size, resolve_bound,
+    shrink_and_bound_height, wrap_children,
 };
 
 use crate::font_resolver::FontResolver;
@@ -56,6 +56,10 @@ pub struct LayoutCtx<'a> {
     /// from pass 1's own result — the same "pass 1 informs pass 2"
     /// mechanism `PageContext.total_pages` uses for Header/Footer.
     pub toc_heading_pages: Option<&'a HashMap<String, usize>>,
+    /// Set by `pagination::paginate_body` for a page on which nothing could be
+    /// placed: the element at its top has to place at least a part of itself,
+    /// even against the widow/orphan rule.
+    pub force_split: bool,
 }
 
 impl<'a> LayoutCtx<'a> {
@@ -67,6 +71,7 @@ impl<'a> LayoutCtx<'a> {
             resolver,
             toc_headings: &[],
             toc_heading_pages: None,
+            force_split: false,
         }
     }
 }
@@ -389,7 +394,7 @@ mod tests {
                 };
                 assert_eq!(lines.len(), 3, "must pull one line up so the remainder has >= 2 lines");
                 match remainder {
-                    Element::Text(t) => assert_eq!(t.content.split(' ').count(), 2),
+                    Element::Text(t) => assert_eq!(t.content, "L3\nL4", "line breaks must survive the page break"),
                     other => panic!("expected Text remainder, got {other:?}"),
                 }
             }
@@ -490,6 +495,203 @@ mod tests {
         let c = Common::default();
         assert_eq!(c.width, None);
         assert_eq!(c.height, None);
+    }
+
+    // --- Helpers for the tests below --------------------------------------
+
+    fn page(width: f32, height: f32) -> Rect {
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        }
+    }
+
+    fn line(content: &str) -> TextEl {
+        TextEl::new(content).size(10.0).line_height(1.0)
+    }
+
+    /// Every text line below `node` with the area of its `TextLines` node.
+    fn text_lines(node: &RenderNode) -> Vec<(String, Rect)> {
+        match node {
+            RenderNode::Tagged { inner, .. } => text_lines(inner),
+            RenderNode::Group { children, .. } => children.iter().flat_map(text_lines).collect(),
+            RenderNode::TextLines { lines, area, .. } => lines.iter().map(|l| (l.clone(), *area)).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The text lines of every page of `children`.
+    fn paginated(children: Vec<Element>, area: Rect) -> (Vec<Vec<String>>, Vec<LayoutWarning>) {
+        let mut warnings = Vec::new();
+        let pages = paginate_body(&children, area, &ctx(), &mut warnings);
+        let lines = pages
+            .iter()
+            .map(|p| text_lines(p).into_iter().map(|(line, _)| line).collect())
+            .collect();
+        (lines, warnings)
+    }
+
+    // --- Nothing is lost at a page break ----------------------------------
+
+    #[test]
+    fn clipping_multi_byte_text_does_not_panic() {
+        for prefix in ["", "x"] {
+            let text = line(&format!("{prefix}{}", "ü".repeat(40))).height(10.0);
+            let mut warnings = Vec::new();
+            text.layout(&ctx(), page(30.0, 10.0), &mut warnings, 1);
+            assert_eq!(
+                warnings[0].element_hint,
+                format!("Text \"{prefix}{}…\"", "ü".repeat(24 - prefix.len()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_paragraph_taller_than_the_page_is_split_instead_of_repeating_empty_pages() {
+        let (pages, warnings) = paginated(vec![line(&line_text(3)).into(), line("after").into()], page(400.0, 25.0));
+        assert_eq!(pages, vec![vec!["L0", "L1"], vec!["L2", "after"]]);
+        assert!(warnings.is_empty(), "nothing is clipped: {warnings:?}");
+    }
+
+    #[test]
+    fn a_line_taller_than_the_page_is_clipped_with_a_warning_per_page() {
+        let (pages, warnings) = paginated(vec![line(&line_text(3)).into()], page(400.0, 5.0));
+        assert_eq!(pages, vec![vec!["L0"], vec!["L1"], vec!["L2"]]);
+        assert_eq!(warnings.iter().filter(|w| w.kind == LayoutWarningKind::TextClipped).count(), 3);
+    }
+
+    #[test]
+    fn a_leading_page_break_still_gives_one_empty_page() {
+        let (pages, _) = paginated(vec![Element::PageBreak, line("a").into()], page(400.0, 25.0));
+        assert_eq!(pages, vec![Vec::<String>::new(), vec!["a".to_string()]]);
+    }
+
+    #[test]
+    fn explicit_line_breaks_survive_every_page_break() {
+        let (pages, _) = paginated(vec![line(&line_text(12)).into()], page(400.0, 40.0));
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages.concat(), line_text(12).split('\n').collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn rich_text_remainder_keeps_words_together_across_a_style_change() {
+        let style = TextStyle {
+            size: 10.0,
+            line_height: 1.0,
+            ..Default::default()
+        };
+        let bold = TextStyle {
+            font: lightweight_pdf_core::FontKey::SANS_BOLD,
+            ..style
+        };
+        // Lines at width 15: "L0", "L1", "L2", "7,", "L4".
+        let text = TextEl::rich([Span::new("L0 L1 L2 ", style), Span::new("7", bold), Span::new(", L4", style)]);
+        match text.layout(&ctx(), page(15.0, 40.0), &mut Vec::new(), 1) {
+            LayoutResult::Split {
+                remainder: Element::Text(t),
+                ..
+            } => {
+                let spans: Vec<String> = t.spans.unwrap().iter().map(|s| s.text.clone()).collect();
+                assert_eq!(spans, vec!["7", ", L4"]);
+            }
+            _ => panic!("expected a Split with a Text remainder"),
+        }
+    }
+
+    // --- keep_with_next looks at everything that has to stay together ------
+
+    #[test]
+    fn heading_moves_along_when_the_next_paragraph_cannot_be_split() {
+        let children = vec![line("filler").into(), line("H").keep_with_next().into(), line(&line_text(3)).into()];
+        // Room for the heading and two of the three lines.
+        let (pages, _) = paginated(children, page(400.0, 40.0));
+        assert_eq!(pages, vec![vec!["filler"], vec!["H", "L0", "L1", "L2"]]);
+    }
+
+    #[test]
+    fn stacked_headings_move_together() {
+        let children = vec![
+            line("f0\nf1").into(),
+            line("H1").keep_with_next().into(),
+            Element::Spacer(lightweight_pdf_core::Spacer::new(5.0)),
+            line("H2").keep_with_next().into(),
+            line("text").into(),
+        ];
+        let (pages, _) = paginated(children, page(400.0, 50.0));
+        assert_eq!(pages, vec![vec!["f0", "f1"], vec!["H1", "H2", "text"]]);
+    }
+
+    #[test]
+    fn heading_stays_where_it_is_when_no_page_can_hold_it_with_its_follower() {
+        let children = vec![
+            line("filler").into(),
+            line("H").keep_with_next().into(),
+            Element::Rect(RectElement::new().height(45.0)),
+        ];
+        let (pages, _) = paginated(children, page(400.0, 50.0));
+        assert_eq!(pages, vec![vec!["filler", "H"], vec![]]);
+    }
+
+    // --- Measuring matches layout -----------------------------------------
+
+    #[test]
+    fn row_measures_flex_children_at_the_width_they_are_laid_out_with() {
+        // 24pt per word: one line at 200pt, two lines at 40pt.
+        let row = Row::new().child(line("AAAA BBBB").flex(1.0)).child(line("CCCC DDDD").flex(1.0));
+        let children = vec![Element::Row(row), line("after").into()];
+        let mut warnings = Vec::new();
+        let pages = paginate_body(&children, page(80.0, 100.0), &ctx(), &mut warnings);
+        let lines = text_lines(&pages[0]);
+        let after = lines.iter().find(|(l, _)| l == "after").expect("text after the row");
+        assert_eq!(lines.len(), 5);
+        assert_eq!(after.1.y, 20.0, "the text after the row must start below both lines");
+    }
+
+    #[test]
+    fn column_align_moves_text_without_a_width() {
+        let x_of = |column: Column| {
+            let LayoutResult::Fit(node) = column.layout(&ctx(), page(100.0, 50.0), &mut Vec::new(), 1) else {
+                panic!("expected Fit");
+            };
+            text_lines(&node)[0].1.x
+        };
+        use lightweight_pdf_core::Align;
+        assert_eq!(x_of(Column::new().child(line("AAAA"))), 0.0);
+        assert_eq!(x_of(Column::new().align(Align::Center).child(line("AAAA"))), 38.0);
+        assert_eq!(x_of(Column::new().align(Align::End).child(line("AAAA"))), 76.0);
+        // The renderer aligns a text with its own alignment in the full width.
+        assert_eq!(x_of(Column::new().align(Align::Center).child(line("AAAA").align(Align::End))), 0.0);
+    }
+
+    #[test]
+    fn text_draws_its_own_box_and_padding() {
+        let bg = lightweight_pdf_core::Color::rgb(255, 230, 0);
+        let text = Element::from(line("AAAA BBBB").padding(5.0).background(bg));
+        let c = ctx();
+        let size = shared::measure_at_width(&c, &text, 40.0);
+        assert_eq!((size.width, size.height), (34.0, 30.0), "two lines plus padding");
+        let LayoutResult::Fit(node) = text.layout(&c, page(40.0, 30.0), &mut Vec::new(), 1) else {
+            panic!("expected Fit");
+        };
+        let RenderNode::Group { background, area, .. } = node.untagged() else {
+            panic!("expected the text's box");
+        };
+        assert_eq!((*background, area.width, area.height), (Some(bg), 40.0, 30.0));
+        let lines = text_lines(&node);
+        assert_eq!(lines.len(), 2);
+        assert_eq!((lines[0].1.x, lines[0].1.y), (5.0, 5.0));
+    }
+
+    #[test]
+    fn padded_text_splits_into_one_box_per_page() {
+        let children = vec![line(&line_text(6)).padding(5.0).into()];
+        let mut warnings = Vec::new();
+        let pages = paginate_body(&children, page(400.0, 40.0), &ctx(), &mut warnings);
+        let counts: Vec<usize> = pages.iter().map(|p| text_lines(p).len()).collect();
+        assert_eq!(counts, vec![3, 3]);
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     // --- Text::rich(..) (issue #11) --------------------------------------

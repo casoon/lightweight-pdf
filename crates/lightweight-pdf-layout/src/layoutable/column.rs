@@ -1,7 +1,8 @@
-//! Column: vertical main axis. Splittable (Text/Column children only, per
-//! phase-2 plan step 1), widow/orphan + keep_with_next + forced-page-break
+//! Column: vertical main axis. Splittable (Text/Column/Table/List/
+//! TableOfContents children), widow/orphan + keep_with_next + forced-page-break
 //! fallback for atomic elements bigger than a page (Grundprinzip 7/9).
 
+use super::leaf::text_min_unit;
 use super::shared::{
     clip_to_fixed_height, line_height_pt, measure_at_width, push_warning, resolve_auto_size, resolve_bound, shrink_and_bound_height,
     wrap_children, EPS,
@@ -61,28 +62,24 @@ impl Layoutable for Column {
                 return finish_page(self, area, cursor_y, rendered, remainder_children, warnings, page);
             }
 
-            let child_width = child
-                .common()
-                .and_then(|c| c.width)
-                .unwrap_or(inner.width - self.common.padding.min(inner.width));
-            let child_width = if child.common().and_then(|c| c.width).is_some() {
-                child_width
-            } else {
-                inner.width
-            };
-
             if let Element::Spacer(s) = child {
                 cursor_y += s.size + self.gap;
                 continue;
             }
 
             let remaining_height = (bound_height - cursor_y).max(0.0);
-            let natural = measure_at_width(ctx, child, child_width);
+            let bound_width = child_bound_width(child, inner.width);
+            let natural = measure_at_width(ctx, child, bound_width);
+            let child_width = if shrinks_to_align(child, self.align) {
+                natural.width.min(bound_width)
+            } else {
+                bound_width
+            };
 
             let fits_fully = natural.height <= remaining_height + EPS;
             let keep_ok = !fits_fully
                 || !child.common().map(|c| c.keep_with_next).unwrap_or(false)
-                || keep_with_next_satisfied(self, ctx, i, child_width, remaining_height - natural.height - self.gap);
+                || keep_with_next_satisfied(self, ctx, i, inner.width, natural.height, remaining_height, bound_height);
 
             if fits_fully && keep_ok {
                 let child_area = column_child_rect(inner, self.align, cursor_y, child_width, natural.height);
@@ -108,14 +105,9 @@ impl Layoutable for Column {
             // Does not fit fully on this page (or keep_with_next failed).
             let splittable = matches!(
                 child,
-                Element::Text(_) | Element::Column(_) | Element::Table(_) | Element::TableOfContents(_)
+                Element::Text(_) | Element::Column(_) | Element::Table(_) | Element::List(_) | Element::TableOfContents(_)
             );
-            let min_unit = match child {
-                Element::Text(t) => line_height_pt(&t.style),
-                Element::Table(t) => crate::table::table_min_unit(ctx, t, child_width),
-                Element::TableOfContents(t) => line_height_pt(&t.style),
-                _ => natural.height,
-            };
+            let min_unit = min_unit(ctx, child, bound_width, natural.height);
 
             if cursor_y > EPS && (remaining_height < min_unit - EPS || !keep_ok) {
                 // Not worth attempting here: move this whole child (and
@@ -148,7 +140,7 @@ impl Layoutable for Column {
                 continue;
             }
 
-            // Splittable (Text/Column) and we're at/near the top of a
+            // Splittable and we're at/near the top of a
             // fresh page budget: attempt the real split.
             let child_area = column_child_rect(inner, self.align, cursor_y, child_width, remaining_height);
             match child.layout(ctx, child_area, warnings, page) {
@@ -231,20 +223,70 @@ fn split_child_and_finish_page(
     finish_page(col, area, cursor_y + consumed, rendered, remainder_children, warnings, page)
 }
 
-/// Peeks at the sibling right after index `i` to decide whether
-/// `keep_with_next` is satisfiable: does its minimal content (one line for
-/// Text, full natural height otherwise) fit in the space left after
-/// placing the current child?
-fn keep_with_next_satisfied(col: &Column, ctx: &LayoutCtx, i: usize, width: f32, leftover: f32) -> bool {
-    let Some(next) = col.children.get(i + 1) else {
-        return true;
-    };
-    let min_needed = match next {
-        Element::Text(t) => line_height_pt(&t.style),
-        Element::Spacer(s) => s.size,
-        _ => measure_at_width(ctx, next, width).height,
-    };
-    leftover + EPS >= min_needed
+/// The width a child is measured against: its own, or all of the column's.
+fn child_bound_width(child: &Element, inner_width: f32) -> f32 {
+    child.common().and_then(|c| c.width).unwrap_or(inner_width)
+}
+
+/// Whether `child` takes only its natural width so that `align` has
+/// something to move. Containers, tables and lines keep filling the column,
+/// and so does a `Text` with an alignment of its own.
+fn shrinks_to_align(child: &Element, align: Align) -> bool {
+    matches!(align, Align::Center | Align::End)
+        && match child {
+            Element::Text(t) => t.style.align == Align::Start,
+            Element::Image(_) | Element::Qr(_) => true,
+            _ => false,
+        }
+}
+
+/// The least height worth starting `child` with below other content; with
+/// less room it moves to the next page as a whole.
+fn min_unit(ctx: &LayoutCtx, child: &Element, width: f32, natural_height: f32) -> f32 {
+    match child {
+        Element::Text(t) => text_min_unit(ctx, t, width, natural_height),
+        Element::Table(t) => crate::table::table_min_unit(ctx, t, width),
+        Element::List(l) => crate::list::list_min_unit(ctx, l, width, natural_height),
+        Element::TableOfContents(t) => line_height_pt(&t.style),
+        _ => natural_height,
+    }
+}
+
+/// Whether child `i` (`child_height` tall) can stay on this page together
+/// with the beginning of what follows it. A follower that itself has
+/// `keep_with_next` (a chapter heading above a section heading) needs its own
+/// follower too, and a `Spacer` in between is only distance. If the whole
+/// group is taller than `page_height`, no page can hold it and the child stays
+/// where it is.
+fn keep_with_next_satisfied(
+    col: &Column,
+    ctx: &LayoutCtx,
+    i: usize,
+    inner_width: f32,
+    child_height: f32,
+    remaining_height: f32,
+    page_height: f32,
+) -> bool {
+    let mut needed = child_height;
+    for next in &col.children[i + 1..] {
+        if let Element::PageBreak = next {
+            break;
+        }
+        needed += col.gap;
+        if let Element::Spacer(s) = next {
+            needed += s.size;
+            continue;
+        }
+        let width = child_bound_width(next, inner_width);
+        let height = measure_at_width(ctx, next, width).height;
+        if next.common().is_some_and(|c| c.keep_with_next) {
+            needed += height;
+            continue;
+        }
+        needed += min_unit(ctx, next, width, height).min(height);
+        break;
+    }
+    needed <= remaining_height + EPS || needed > page_height + EPS
 }
 
 /// Ends the current page's placement for a `Column`. An auto-sized/

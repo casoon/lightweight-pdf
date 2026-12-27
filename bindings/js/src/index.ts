@@ -4,7 +4,7 @@
 // gives callers the `render(document: Document)` object-based API the
 // issue describes instead.
 
-import init, { LightweightPdf, RenderResult } from "../pkg/lightweight_pdf.js";
+import initWasm, { LightweightPdf, RenderResult } from "../pkg/lightweight_pdf.js";
 import type { InitInput } from "../pkg/lightweight_pdf.js";
 import type { Document, Element, TextStyle } from "./document.js";
 
@@ -42,14 +42,32 @@ async function defaultWasmInput(): Promise<InitInput | undefined> {
 }
 
 /**
- * Loads the wasm module (once) and returns a renderer with the bundled
- * default fonts (Source Sans 3) already registered. `wasmInput` is
- * passed straight through to the generated `init()` — omit it to use
- * `defaultWasmInput()`'s Node-vs-fetch detection.
+ * Loads the wasm module (once). `render()` and the other functions here do
+ * this themselves; call it before using the `LightweightPdf` class directly.
+ * `wasmInput` is passed straight through to the generated `init()` — omit it
+ * to use `defaultWasmInput()`'s Node-vs-fetch detection. A failed load is not
+ * remembered, so the next call tries again.
+ */
+export async function init(wasmInput?: InitInput): Promise<void> {
+  // Assigned before anything is awaited: concurrent first calls must share
+  // one module instance.
+  ready ??= loadWasm(wasmInput).catch((error) => {
+    ready = null;
+    throw error;
+  });
+  await ready;
+}
+
+async function loadWasm(wasmInput?: InitInput): Promise<void> {
+  await initWasm({ module_or_path: wasmInput ?? (await defaultWasmInput()) });
+}
+
+/**
+ * Loads the wasm module (see `init`) and returns a renderer with the bundled
+ * default fonts (Source Sans 3) already registered.
  */
 export async function getDefaultRenderer(wasmInput?: InitInput): Promise<LightweightPdf> {
-  ready ??= init({ module_or_path: wasmInput ?? (await defaultWasmInput()) });
-  await ready;
+  await init(wasmInput);
   defaultRenderer ??= LightweightPdf.withDefaultFonts();
   return defaultRenderer;
 }

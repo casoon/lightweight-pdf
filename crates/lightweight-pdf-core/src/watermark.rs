@@ -13,6 +13,7 @@ use crate::style::{Color, FontKey};
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug)]
 pub struct Watermark {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::text_value::required"))]
     pub text: String,
     /// Counter-clockwise rotation in degrees, applied around the body
     /// box's center. 45° (bottom-left to top-right diagonal) matches the

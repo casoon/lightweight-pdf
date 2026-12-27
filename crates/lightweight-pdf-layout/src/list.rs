@@ -5,10 +5,10 @@
 //! element (builder ergonomics) despite delegating like this.
 
 use crate::geometry::{Constraints, Rect, Size};
-use crate::layoutable::{coerce_to_fit_and_warn, LayoutCtx, LayoutResult, Layoutable};
+use crate::layoutable::{measure_at_width, LayoutCtx, LayoutResult, Layoutable};
 use crate::render_node::{RenderNode, StructRole};
 use crate::warnings::LayoutWarning;
-use lightweight_pdf_core::{Align, Column, List, Marker, Row, Text};
+use lightweight_pdf_core::{Align, Column, Element, List, ListItem, Marker, Row, Text, TextStyle};
 
 fn marker_text(marker: &Marker) -> String {
     match marker {
@@ -17,27 +17,58 @@ fn marker_text(marker: &Marker) -> String {
     }
 }
 
-/// Translates a `List` into an equivalent `Column` of `Row`s (marker +
-/// content). Item content that has no explicit width gets `flex(1.0)` so
-/// it fills the remaining row width instead of shrink-wrapping to its own
-/// natural size (`Element::common_mut`, added for exactly this).
+/// The style of the first text in an item's content, which its marker takes
+/// over: font, size and colour of a bullet or number follow the item.
+fn first_text_style(element: &Element) -> Option<TextStyle> {
+    match element {
+        Element::Text(t) => Some(t.spans.as_ref().and_then(|spans| spans.first()).map_or(t.style, |span| span.style)),
+        Element::Row(r) => r.children.iter().find_map(first_text_style),
+        Element::Column(c) => c.children.iter().find_map(first_text_style),
+        Element::List(l) => l.items.iter().find_map(|item| first_text_style(&item.content)),
+        _ => None,
+    }
+}
+
+/// One item as a `Row` of marker and content. Item content that has no
+/// explicit width gets `flex(1.0)` so it fills the remaining row width
+/// instead of shrink-wrapping to its own natural size
+/// (`Element::common_mut`, added for exactly this).
+fn item_row(list: &List, item: &ListItem) -> Row {
+    let mut content = item.content.clone();
+    if let Some(common) = content.common_mut() {
+        if common.width.is_none() && common.flex.is_none() {
+            common.flex = Some(1.0);
+        }
+    }
+    let mut marker = Text::new(marker_text(&item.marker)).width(list.marker_width);
+    marker.style = TextStyle {
+        align: Align::End,
+        ..first_text_style(&item.content).unwrap_or_default()
+    };
+    Row::new().gap(list.gap).child(marker).child(content)
+}
+
+/// Translates a `List` into an equivalent `Column` of `Row`s, one per item.
 fn to_column(list: &List) -> Column {
     let mut col = Column::new().gap(list.gap);
     for item in &list.items {
-        let mut content = item.content.clone();
-        if let Some(common) = content.common_mut() {
-            if common.width.is_none() && common.flex.is_none() {
-                common.flex = Some(1.0);
-            }
-        }
-        let row = Row::new()
-            .gap(list.gap)
-            .child(Text::new(marker_text(&item.marker)).width(list.marker_width).align(Align::End))
-            .child(content);
-        col = col.child(row);
+        col = col.child(item_row(list, item));
     }
     col.common = list.common;
     col
+}
+
+/// The least height worth starting `list` with: its first item, or the whole
+/// box if a fixed height keeps it from splitting.
+pub(crate) fn list_min_unit(ctx: &LayoutCtx, list: &List, width: f32, natural_height: f32) -> f32 {
+    match list.items.first() {
+        Some(item) if list.common.height.is_none() => {
+            let inner_width = (width - 2.0 * list.common.padding).max(0.0);
+            let row = Element::Row(item_row(list, item));
+            measure_at_width(ctx, &row, inner_width).height + 2.0 * list.common.padding
+        }
+        _ => natural_height,
+    }
 }
 
 /// Tags each item row (issue #27): `to_column`'s `Row(marker, content)`
@@ -108,12 +139,23 @@ impl Layoutable for List {
     }
 
     fn layout(&self, ctx: &LayoutCtx, area: Rect, warnings: &mut Vec<LayoutWarning>, page: usize) -> LayoutResult {
-        // Lists don't paginate in V1 (same "atomic, no Split" contract as
-        // Row) — if the translated Column would need to split, keep what
-        // fits and clip+warn on the rest instead of silently dropping it.
-        let result = to_column(self).layout(ctx, area, warnings, page);
-        let node = coerce_to_fit_and_warn(result, warnings, page, "List content exceeds available space");
-        LayoutResult::Fit(tag_list_items(node))
+        match to_column(self).layout(ctx, area, warnings, page) {
+            LayoutResult::Fit(node) => LayoutResult::Fit(tag_list_items(node)),
+            // The page break falls between two items: a `Row` never splits,
+            // so every row left over is a whole item.
+            LayoutResult::Split { current, remainder } => {
+                let rows_left = match &remainder {
+                    Element::Column(rest) => rest.children.len(),
+                    _ => 0,
+                };
+                let mut rest = self.clone();
+                rest.items.drain(..self.items.len() - rows_left);
+                LayoutResult::Split {
+                    current: tag_list_items(current),
+                    remainder: Element::List(rest),
+                }
+            }
+        }
     }
 }
 
@@ -187,6 +229,78 @@ mod tests {
         assert_eq!(marker_of(&rows[0]), "\u{2022}");
         assert_eq!(marker_of(&rows[1]), "1.");
         assert_eq!(marker_of(&rows[2]), "2.");
+    }
+
+    fn list_of(n: usize) -> List {
+        (0..n).fold(List::new().gap(0.0), |list, i| {
+            list.numbered(TextEl::new(format!("item{i}")).size(10.0).line_height(1.0))
+        })
+    }
+
+    #[test]
+    fn a_list_longer_than_a_page_continues_on_the_next() {
+        let mut list = list_of(7);
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 300.0,
+            height: 30.0,
+        };
+        let mut warnings = Vec::new();
+        let mut items_per_page = Vec::new();
+        loop {
+            let (node, rest) = match list.layout(&ctx(), area, &mut warnings, 1) {
+                LayoutResult::Fit(node) => (node, None),
+                LayoutResult::Split {
+                    current,
+                    remainder: Element::List(rest),
+                } => (current, Some(rest)),
+                _ => panic!("a List continues as a List"),
+            };
+            let RenderNode::Group { children, .. } = node else {
+                panic!("expected Group");
+            };
+            items_per_page.push(children.len());
+            match rest {
+                Some(rest) => list = rest,
+                None => break,
+            }
+        }
+        assert_eq!(items_per_page, vec![3, 3, 1]);
+        assert!(matches!(list.items[0].marker, Marker::Number(7)), "numbering continues");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn list_starts_below_other_content_if_its_first_item_fits() {
+        let children = vec![
+            Element::from(TextEl::new("before").size(10.0).line_height(1.0)),
+            Element::List(list_of(5)),
+        ];
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 300.0,
+            height: 30.0,
+        };
+        let pages = crate::pagination::paginate_body(&children, area, &ctx(), &mut Vec::new());
+        assert_eq!(pages.len(), 2, "2 items after the text, 3 on the next page");
+    }
+
+    #[test]
+    fn marker_takes_the_style_of_its_item() {
+        let style = TextStyle::new().size(8.0).font(FontKey::custom("brand"));
+        let mut text = TextEl::new("x");
+        text.style = style;
+        let list = List::new()
+            .bullet(Column::new().child(text))
+            .bullet(lightweight_pdf_core::Spacer::new(5.0));
+        let marker_style = |i: usize| match &item_row(&list, &list.items[i]).children[0] {
+            Element::Text(marker) => marker.style,
+            other => panic!("expected the marker Text, got {other:?}"),
+        };
+        assert_eq!(marker_style(0), style.align(Align::End));
+        assert_eq!(marker_style(1), TextStyle::default().align(Align::End));
     }
 
     #[test]

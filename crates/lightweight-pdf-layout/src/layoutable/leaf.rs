@@ -1,13 +1,15 @@
 //! Leaf `Layoutable` impls: `Text`, `Spacer`, `Line`, `Rect`. None of these
 //! have children of their own to recurse into.
 
-use super::shared::{line_height_pt, push_warning, size_with_defaults, EPS};
+use super::shared::{line_height_pt, push_warning, resolve_auto_size, resolve_bound, size_with_defaults, wrap_children, EPS};
 use super::{LayoutCtx, LayoutResult, Layoutable};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::render_node::RenderNode;
-use crate::text::{hyphenated_content, text_width_pt, wrap_spans, wrap_text, wrap_text_marking_paragraph_ends, RichLine};
+use crate::text::{
+    hyphenated_content, join_wrapped_lines, text_width_pt, wrap_spans, wrap_text, wrap_text_marking_breaks, LineBreak, RichLine,
+};
 use crate::warnings::{LayoutWarning, LayoutWarningKind};
-use lightweight_pdf_core::{Align, Element, Line, Overflow, Rect as RectElement, Spacer, Span, Text, TextStyle};
+use lightweight_pdf_core::{Align, Common, Element, Line, Overflow, Rect as RectElement, Spacer, Span, Text, TextStyle};
 
 /// Threshold for the widow/orphan rule (Grundprinzip 9): a paragraph is
 /// never split leaving fewer than `N` lines on either side of the break.
@@ -20,12 +22,54 @@ fn max_lines_fitting(area_height: f32, lh: f32, available: usize) -> usize {
     (((area_height + EPS) / lh).floor().max(0.0) as usize).min(available)
 }
 
-/// `wrap_text_marking_paragraph_ends`'s two parallel `Vec`s, bundled so
-/// they travel together as a single parameter through `Text::layout`'s
-/// split/overflow helpers instead of two.
+/// How many of a paragraph's `total` lines go before the page break when
+/// `fitting` of them have room; 0 moves the whole paragraph to the next page
+/// (widow/orphan rule). With `force` the paragraph already starts at the top
+/// of a page and got no line placed — moving it again would never end, so it
+/// is split wherever the page is full.
+fn paragraph_split(total: usize, fitting: usize, force: bool) -> usize {
+    let split_at = if total < 2 * WIDOW_ORPHAN_N || fitting < WIDOW_ORPHAN_N {
+        // Short paragraph, or an orphan (too few lines before the break).
+        0
+    } else {
+        // Widow: pull lines up so the remainder has >= N lines.
+        fitting.min(total - WIDOW_ORPHAN_N)
+    };
+    if split_at == 0 && force {
+        fitting.max(1)
+    } else {
+        split_at
+    }
+}
+
+/// The least height at which laying `text` out places any of it: the whole
+/// box if the widow/orphan rule never splits it, otherwise its first lines.
+/// `natural_height` is what `Text::measure` returned for the same width.
+pub(super) fn text_min_unit(ctx: &LayoutCtx, text: &Text, width: f32, natural_height: f32) -> f32 {
+    if text.common.height.is_some() {
+        return natural_height;
+    }
+    let inner_width = (width - 2.0 * text.common.padding).max(0.0);
+    let heights: Vec<f32> = match &text.spans {
+        Some(spans) => wrap_spans(ctx.resolver, spans, inner_width).iter().map(|l| l.height).collect(),
+        None => {
+            let lines = wrap_text(ctx.resolver, &text.style, &hyphenated_content(text), inner_width).len();
+            vec![line_height_pt(&text.style); lines]
+        }
+    };
+    if heights.len() < 2 * WIDOW_ORPHAN_N {
+        natural_height
+    } else {
+        heights[..WIDOW_ORPHAN_N].iter().sum::<f32>() + 2.0 * text.common.padding
+    }
+}
+
+/// `wrap_text_marking_breaks`'s two parallel `Vec`s, bundled so they travel
+/// together as a single parameter through `Text::layout`'s split/overflow
+/// helpers instead of two.
 struct WrappedLines {
     lines: Vec<String>,
-    paragraph_end: Vec<bool>,
+    breaks: Vec<LineBreak>,
 }
 
 impl WrappedLines {
@@ -64,7 +108,7 @@ fn text_lines_node(area: Rect, style: TextStyle, wrapped: WrappedLines, lh: f32,
             area: Rect { height, ..area },
             style,
             lines: wrapped.lines,
-            paragraph_end: wrapped.paragraph_end,
+            paragraph_end: wrapped.breaks.iter().map(|b| *b == LineBreak::Paragraph).collect(),
             line_height_pt: lh,
             url: links.url,
             anchor: links.anchor,
@@ -74,106 +118,124 @@ fn text_lines_node(area: Rect, style: TextStyle, wrapped: WrappedLines, lh: f32,
     )
 }
 
+/// Draws `Text`'s own box (background, border, padding) around its laid-out
+/// lines. A paragraph split across pages gets a box on each page.
+fn with_text_box(result: LayoutResult, area: Rect, common: &Common) -> LayoutResult {
+    if common.padding == 0.0 && common.background.is_none() && common.border.is_none() {
+        return result;
+    }
+    match result {
+        LayoutResult::Fit(node) => LayoutResult::Fit(wrap_children(area, area.height, common, vec![node])),
+        LayoutResult::Split { current, remainder } => LayoutResult::Split {
+            current: match current {
+                RenderNode::Empty => RenderNode::Empty,
+                node => wrap_children(area, node.height() + 2.0 * common.padding, common, vec![node]),
+            },
+            remainder,
+        },
+    }
+}
+
 impl Layoutable for Text {
     fn measure(&self, ctx: &LayoutCtx, constraints: Constraints) -> Size {
-        let width = self.common.width.unwrap_or(constraints.max_width);
-        if let Some(spans) = &self.spans {
+        let (bound_width, width) = resolve_bound(self.common.width, constraints.max_width, self.common.padding);
+        let (text_width, text_height) = if let Some(spans) = &self.spans {
             let rich_lines = wrap_spans(ctx.resolver, spans, width);
-            let actual_width = rich_lines.iter().map(|l| rich_line_width(ctx.resolver, l)).fold(0.0f32, f32::max);
-            let total_height: f32 = rich_lines.iter().map(|l| l.height).sum();
-            return Size {
-                width: self.common.width.unwrap_or(actual_width.min(width)),
-                height: self.common.height.unwrap_or(total_height),
-            };
-        }
-        let content = hyphenated_content(self);
-        let lines = wrap_text(ctx.resolver, &self.style, &content, width);
-        let lh = line_height_pt(&self.style);
-        let actual_width = lines
-            .iter()
-            .map(|l| text_width_pt(ctx.resolver, self.style.font, self.style.size, l))
-            .fold(0.0f32, f32::max);
+            (
+                rich_lines.iter().map(|l| rich_line_width(ctx.resolver, l)).fold(0.0f32, f32::max),
+                rich_lines.iter().map(|l| l.height).sum(),
+            )
+        } else {
+            let content = hyphenated_content(self);
+            let lines = wrap_text(ctx.resolver, &self.style, &content, width);
+            (
+                lines
+                    .iter()
+                    .map(|l| text_width_pt(ctx.resolver, self.style.font, self.style.size, l))
+                    .fold(0.0f32, f32::max),
+                lines.len() as f32 * line_height_pt(&self.style),
+            )
+        };
         Size {
-            width: self.common.width.unwrap_or(actual_width.min(width)),
-            height: self.common.height.unwrap_or(lines.len() as f32 * lh),
+            width: self
+                .common
+                .width
+                .unwrap_or((text_width + 2.0 * self.common.padding).min(bound_width)),
+            height: resolve_auto_size(self.common.height, text_height, self.common.padding),
         }
     }
 
     fn layout(&self, ctx: &LayoutCtx, area: Rect, warnings: &mut Vec<LayoutWarning>, page: usize) -> LayoutResult {
-        if let Some(spans) = &self.spans {
-            return layout_rich_text(self, spans, ctx, area, warnings, page);
-        }
-        push_missing_glyph_warnings(ctx, &self.style, &self.content, warnings, page);
-        let content = hyphenated_content(self);
-        let (lines, paragraph_end) = wrap_text_marking_paragraph_ends(ctx.resolver, &self.style, &content, area.width);
-        let wrapped = WrappedLines { lines, paragraph_end };
-        let lh = line_height_pt(&self.style);
-        let total_height = wrapped.len() as f32 * lh;
+        let inner = area.shrink(self.common.padding);
+        let result = match &self.spans {
+            Some(spans) => layout_rich_text(self, spans, ctx, inner, warnings, page),
+            None => layout_plain_text(self, ctx, inner, warnings, page),
+        };
+        with_text_box(result, area, &self.common)
+    }
+}
 
-        if total_height <= area.height + EPS || wrapped.len() <= 1 {
-            if total_height > area.height + EPS {
-                push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&self.content));
-            }
-            return LayoutResult::Fit(text_lines_node(area, self.style, wrapped, lh, TextLinks::from(self)));
-        }
+fn layout_plain_text(text: &Text, ctx: &LayoutCtx, area: Rect, warnings: &mut Vec<LayoutWarning>, page: usize) -> LayoutResult {
+    push_missing_glyph_warnings(ctx, &text.style, &text.content, warnings, page);
+    let content = hyphenated_content(text);
+    let (lines, breaks) = wrap_text_marking_breaks(ctx.resolver, &text.style, &content, area.width);
+    let wrapped = WrappedLines { lines, breaks };
+    let lh = line_height_pt(&text.style);
+    let total_height = wrapped.len() as f32 * lh;
 
-        // An explicit, fixed `.height(...)` means this box's overflow is
-        // governed by the `overflow` property (Grundprinzip 3: Clip/
-        // Ellipsis), not by pagination — it must never turn into a
-        // page-spanning `Split`. Only the ambient, pagination-provided
-        // budget (no explicit height) may split.
-        if self.common.height.is_some() {
-            return LayoutResult::Fit(layout_text_fixed_overflow(self, ctx, area, wrapped, lh, warnings, page));
+    if total_height <= area.height + EPS || wrapped.len() <= 1 {
+        if total_height > area.height + EPS {
+            push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&text.content));
         }
+        return LayoutResult::Fit(text_lines_node(area, text.style, wrapped, lh, TextLinks::from(text)));
+    }
 
-        let max_lines_by_height = max_lines_fitting(area.height, lh, wrapped.len());
+    // An explicit, fixed `.height(...)` means this box's overflow is
+    // governed by the `overflow` property (Grundprinzip 3: Clip/
+    // Ellipsis), not by pagination — it must never turn into a
+    // page-spanning `Split`. Only the ambient, pagination-provided
+    // budget (no explicit height) may split.
+    if text.common.height.is_some() {
+        return LayoutResult::Fit(layout_text_fixed_overflow(text, ctx, area, wrapped, lh, warnings, page));
+    }
 
-        let mut split_at = max_lines_by_height;
-        if wrapped.len() < 2 * WIDOW_ORPHAN_N {
-            // Short paragraph: never split, move as a whole.
-            split_at = 0;
-        } else if split_at < WIDOW_ORPHAN_N {
-            // Orphan: too few lines would remain before the break.
-            split_at = 0;
-        } else if wrapped.len() - split_at < WIDOW_ORPHAN_N {
-            // Widow: pull lines up so the remainder has >= N lines.
-            let adjusted = wrapped.len().saturating_sub(WIDOW_ORPHAN_N);
-            split_at = if adjusted >= WIDOW_ORPHAN_N { adjusted } else { 0 };
-        }
+    let fitting = max_lines_fitting(area.height, lh, wrapped.len());
+    let split_at = paragraph_split(wrapped.len(), fitting, ctx.force_split);
+    if split_at == 0 {
+        return LayoutResult::Split {
+            current: RenderNode::Empty,
+            remainder: Element::Text(text.clone()),
+        };
+    }
+    if split_at > fitting {
+        // Forced: not even one line fits the page.
+        push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&text.content));
+    }
 
-        if split_at == 0 {
-            return LayoutResult::Split {
-                current: RenderNode::Empty,
-                remainder: Element::Text(self.clone()),
-            };
-        }
-
-        let (current_lines, remainder_lines) = wrapped.lines.split_at(split_at);
-        let (current_paragraph_end, _) = wrapped.paragraph_end.split_at(split_at);
-        let current = text_lines_node(
-            Rect {
-                height: current_lines.len() as f32 * lh,
-                ..area
-            },
-            self.style,
-            WrappedLines {
-                lines: current_lines.to_vec(),
-                paragraph_end: current_paragraph_end.to_vec(),
-            },
-            lh,
-            TextLinks::from(self),
-        );
-        let remainder_text = remainder_lines.join(" ");
-        let mut remainder = self.clone();
-        remainder.content = remainder_text;
-        // `current` (just above) already carries the original outline
-        // entry — the remainder is a continuation of the same paragraph,
-        // not a second heading, so it must not register its own bookmark.
-        remainder.outline_level = None;
-        LayoutResult::Split {
-            current,
-            remainder: Element::Text(remainder),
-        }
+    let mut current_lines = wrapped;
+    let remainder_lines = WrappedLines {
+        lines: current_lines.lines.split_off(split_at),
+        breaks: current_lines.breaks.split_off(split_at),
+    };
+    let current = text_lines_node(
+        Rect {
+            height: split_at as f32 * lh,
+            ..area
+        },
+        text.style,
+        current_lines,
+        lh,
+        TextLinks::from(text),
+    );
+    let mut remainder = text.clone();
+    remainder.content = join_wrapped_lines(&remainder_lines.lines, &remainder_lines.breaks);
+    // `current` (just above) already carries the original outline
+    // entry — the remainder is a continuation of the same paragraph,
+    // not a second heading, so it must not register its own bookmark.
+    remainder.outline_level = None;
+    LayoutResult::Split {
+        current,
+        remainder: Element::Text(remainder),
     }
 }
 
@@ -190,7 +252,7 @@ impl Layoutable for Text {
 fn rich_line_width(resolver: &dyn crate::font_resolver::FontResolver, line: &RichLine) -> f32 {
     let mut width = 0.0f32;
     for (i, word) in line.words.iter().enumerate() {
-        if i > 0 {
+        if i > 0 && word.space_before {
             width += text_width_pt(resolver, word.style.font, word.style.size, " ");
         }
         width += text_width_pt(resolver, word.style.font, word.style.size, &word.text);
@@ -212,20 +274,18 @@ fn rich_text_lines_node(area: Rect, align: Align, lines: Vec<RichLine>) -> Rende
 
 /// Rebuilds a `Vec<Span>` from wrapped lines that didn't fit on the
 /// current page — the `Text::rich(..)` counterpart to plain `Text`'s
-/// `remainder_lines.join(" ")`. Adjacent words with the *same* style
-/// merge into one `Span` (joined by a space); a style change always
-/// starts a new one.
+/// `join_wrapped_lines`. Adjacent words with the *same* style merge into one
+/// `Span`; a style change always starts a new one.
 fn rebuild_spans_from_lines(lines: &[RichLine]) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
-    for line in lines {
-        for word in &line.words {
-            match spans.last_mut() {
-                Some(last) if last.style == word.style => {
-                    last.text.push(' ');
-                    last.text.push_str(&word.text);
-                }
-                _ => spans.push(Span::new(word.text.clone(), word.style)),
+    for word in lines.iter().flat_map(|line| &line.words) {
+        let space = if word.space_before && !spans.is_empty() { " " } else { "" };
+        match spans.last_mut() {
+            Some(last) if last.style == word.style => {
+                last.text.push_str(space);
+                last.text.push_str(&word.text);
             }
+            _ => spans.push(Span::new(format!("{space}{}", word.text), word.style)),
         }
     }
     spans
@@ -276,28 +336,27 @@ fn layout_rich_text(
     // Same widow/orphan rule as plain text (count-based, height-agnostic)
     // — only the fit budget itself (a running height sum instead of
     // `count * uniform_height`) differs.
-    let mut split_at = 0;
+    let mut fitting = 0;
     let mut acc = 0.0f32;
-    for (i, h) in heights.iter().enumerate() {
+    for h in &heights {
         if acc + h > area.height + EPS {
             break;
         }
         acc += h;
-        split_at = i + 1;
+        fitting += 1;
     }
-    if n < 2 * WIDOW_ORPHAN_N || split_at < WIDOW_ORPHAN_N {
-        // Short paragraph, or an orphan (too few lines before the break).
-        split_at = 0;
-    } else if n - split_at < WIDOW_ORPHAN_N {
-        let adjusted = n.saturating_sub(WIDOW_ORPHAN_N);
-        split_at = if adjusted >= WIDOW_ORPHAN_N { adjusted } else { 0 };
-    }
+    let split_at = paragraph_split(n, fitting, ctx.force_split);
 
     if split_at == 0 {
         return LayoutResult::Split {
             current: RenderNode::Empty,
             remainder: Element::Text(text.clone()),
         };
+    }
+
+    if split_at > fitting {
+        // Forced: not even one line fits the page.
+        push_warning(warnings, LayoutWarningKind::TextClipped, page, text_clipped_hint(&text.content));
     }
 
     let (current_lines, remainder_lines) = rich_lines.split_at(split_at);
@@ -344,15 +403,15 @@ fn layout_text_fixed_overflow(
         max_lines
     };
     let mut kept: Vec<String> = wrapped.lines.into_iter().take(take).collect();
-    let mut kept_paragraph_end: Vec<bool> = wrapped.paragraph_end.into_iter().take(take).collect();
+    let mut kept_breaks: Vec<LineBreak> = wrapped.breaks.into_iter().take(take).collect();
     if text.common.overflow == Overflow::Ellipsis {
         if let Some(last) = kept.last_mut() {
             *last = fit_with_ellipsis(ctx, &text.style, last, area.width);
         }
         // An ellipsis-truncated line is never stretched, regardless of
         // whether it happened to be its paragraph's real last line.
-        if let Some(last) = kept_paragraph_end.last_mut() {
-            *last = true;
+        if let Some(last) = kept_breaks.last_mut() {
+            *last = LineBreak::Paragraph;
         }
     }
     text_lines_node(
@@ -360,7 +419,7 @@ fn layout_text_fixed_overflow(
         text.style,
         WrappedLines {
             lines: kept,
-            paragraph_end: kept_paragraph_end,
+            breaks: kept_breaks,
         },
         lh,
         TextLinks::from(text),
@@ -390,7 +449,8 @@ fn fit_with_ellipsis(ctx: &LayoutCtx, style: &TextStyle, line: &str, max_width: 
 fn push_missing_glyph_warnings(ctx: &LayoutCtx, style: &TextStyle, content: &str, warnings: &mut Vec<LayoutWarning>, page: usize) {
     let metrics = ctx.resolver.metrics(style.font);
     for ch in content.chars() {
-        if ch.is_whitespace() || metrics.has_glyph(ch) {
+        // Never drawn: separators and line breaks (see `text::wrap_text`).
+        if matches!(ch, ' ' | '\n' | '\r' | '\t') || metrics.has_glyph(ch) {
             continue;
         }
         let kind = LayoutWarningKind::MissingGlyph { ch, font: style.font };
@@ -405,10 +465,9 @@ fn text_clipped_hint(content: &str) -> String {
 }
 
 fn truncate_hint(s: &str) -> String {
-    if s.len() > 24 {
-        format!("{}…", &s[..24])
-    } else {
-        s.to_string()
+    match s.char_indices().nth(24) {
+        Some((end, _)) => format!("{}…", &s[..end]),
+        None => s.to_string(),
     }
 }
 
