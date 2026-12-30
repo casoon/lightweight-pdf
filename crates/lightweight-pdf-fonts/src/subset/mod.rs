@@ -133,17 +133,18 @@ fn build_glyph_order(used: BTreeSet<u16>) -> Result<GlyphOrder, FontError> {
 /// simpler and always spec-valid, at the cost of a few bytes vs. the
 /// optional trailing-glyphs-share-last-advance compression. Also returns
 /// each new glyph's advance width in 1/1000 em, for `FontSubset::widths_1000`.
-fn rebuild_hmtx(ordered: &[u16], hmtx_raw: &[u8], num_hmetrics: u16, upem: f32) -> (Vec<u8>, Vec<f32>) {
-    let read_orig_metric = |orig_gid: u16| -> (u16, i16) {
+/// `num_hmetrics` comes from `hhea`, so `hmtx` may be shorter than it claims.
+fn rebuild_hmtx(ordered: &[u16], hmtx_raw: &[u8], num_hmetrics: u16, upem: f32) -> Result<(Vec<u8>, Vec<f32>), FontError> {
+    let long_metric = |index: usize| hmtx_raw.get(index * 4..index * 4 + 4).ok_or(FontError::MalformedFont);
+    let read_orig_metric = |orig_gid: u16| -> Result<(u16, i16), FontError> {
         if orig_gid < num_hmetrics {
             // `orig_gid` is a u16; widening to usize cannot truncate.
-            let off = usize::from(orig_gid) * 4;
-            (sfnt::read_u16(hmtx_raw, off), sfnt::read_i16(hmtx_raw, off + 2))
+            let metric = long_metric(usize::from(orig_gid))?;
+            Ok((sfnt::read_u16(metric, 0), sfnt::read_i16(metric, 2)))
         } else {
             // `num_hmetrics` is a u16 checked non-zero by the caller, so the
             // widening and the `- 1` below cannot underflow.
-            let advance_off = (usize::from(num_hmetrics) - 1) * 4;
-            let advance = sfnt::read_u16(hmtx_raw, advance_off);
+            let advance = sfnt::read_u16(long_metric(usize::from(num_hmetrics) - 1)?, 0);
             // This `else` branch means `orig_gid >= num_hmetrics` (the `if`
             // above was false), so the subtraction below (after widening
             // both u16 operands to usize) cannot underflow.
@@ -153,18 +154,18 @@ fn rebuild_hmtx(ordered: &[u16], hmtx_raw: &[u8], num_hmetrics: u16, upem: f32) 
             } else {
                 0
             };
-            (advance, lsb)
+            Ok((advance, lsb))
         }
     };
     let mut new_hmtx = Vec::with_capacity(ordered.len() * 4);
     let mut widths_1000 = Vec::with_capacity(ordered.len());
     for &orig_gid in ordered {
-        let (advance, lsb) = read_orig_metric(orig_gid);
+        let (advance, lsb) = read_orig_metric(orig_gid)?;
         new_hmtx.extend_from_slice(&advance.to_be_bytes());
         new_hmtx.extend_from_slice(&lsb.to_be_bytes());
         widths_1000.push(advance as f32 * 1000.0 / upem);
     }
-    (new_hmtx, widths_1000)
+    Ok((new_hmtx, widths_1000))
 }
 
 /// Remaps `char_to_orig_gid`'s values from original to new glyph IDs.
@@ -217,7 +218,7 @@ pub fn subset_font(font: &FontData, chars: &BTreeSet<char>) -> Result<FontSubset
         let (new_glyf, new_loca_bytes) = glyf::rebuild_glyf_and_loca(&ordered, &loca, glyf_raw, &orig_to_new)?;
 
         let upem = head.units_per_em() as f32;
-        let (new_hmtx, widths_1000) = rebuild_hmtx(&ordered, hmtx_raw, num_hmetrics, upem);
+        let (new_hmtx, widths_1000) = rebuild_hmtx(&ordered, hmtx_raw, num_hmetrics, upem)?;
 
         let patched = patch_head_hhea_maxp(head_raw, hhea_raw, maxp_raw, num_glyphs_new)?;
         let char_to_gid = remap_char_to_gid(&char_to_orig_gid, &orig_to_new)?;

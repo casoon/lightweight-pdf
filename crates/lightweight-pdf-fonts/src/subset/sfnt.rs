@@ -38,10 +38,8 @@ pub(super) fn table_checksum(data: &[u8]) -> u32 {
 /// (`unit_size = 16`, one 16-byte directory record per table) and the cmap
 /// format-4 segment arrays (`unit_size = 2`, one u16 per segment).
 pub(super) fn sfnt_search_params(count: u16, unit_size: u16) -> (u16, u16, u16) {
-    let mut entry_selector = 0u16;
-    while (1u16 << (entry_selector + 1)) <= count {
-        entry_selector += 1;
-    }
+    // At most 15 for a u16, so neither the shift nor the cast can overflow.
+    let entry_selector = count.checked_ilog2().unwrap_or(0) as u16;
     let search_range = (1u16 << entry_selector).wrapping_mul(unit_size);
     let range_shift = count.wrapping_mul(unit_size).wrapping_sub(search_range);
     (search_range, entry_selector, range_shift)

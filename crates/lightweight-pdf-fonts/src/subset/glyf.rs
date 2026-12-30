@@ -91,10 +91,15 @@ pub(super) fn glyph_range(loca: &[u32], gid: u16) -> Result<(usize, usize), Font
 /// dropped this way; if one of them turns out to be out of range, later
 /// table-building steps that actually index into `loca`/`glyf` with it will
 /// surface `FontError::MalformedFont` instead.
+///
+/// Glyphs never overlap in a valid font, so together they fit in `glyf`. A
+/// `loca` that jumps back could let thousands of glyphs each cover the whole
+/// table and blow the subset up to gigabytes; that is `MalformedFont` too.
 pub(super) fn composite_glyph_closure(mut used: BTreeSet<u16>, loca: &[u32], glyf_raw: &[u8]) -> Result<BTreeSet<u16>, FontError> {
     // `gid` is a u16, so widening it to usize cannot truncate.
     let gid_in_range = |gid: u16| usize::from(gid) + 1 < loca.len();
     let mut queue: VecDeque<u16> = used.iter().copied().collect();
+    let mut remaining = glyf_raw.len();
     while let Some(gid) = queue.pop_front() {
         if !gid_in_range(gid) {
             continue; // corrupt/out-of-range reference, skip defensively
@@ -102,6 +107,7 @@ pub(super) fn composite_glyph_closure(mut used: BTreeSet<u16>, loca: &[u32], gly
         // `gid_in_range` above already guarantees `glyph_range` succeeds.
         let (start, end) = glyph_range(loca, gid)?;
         let glyph_slice = glyf_raw.get(start..end).ok_or(FontError::MalformedFont)?;
+        remaining = remaining.checked_sub(glyph_slice.len()).ok_or(FontError::MalformedFont)?;
         for comp in glyph_components(glyph_slice) {
             if gid_in_range(comp.gid) && used.insert(comp.gid) {
                 queue.push_back(comp.gid);
