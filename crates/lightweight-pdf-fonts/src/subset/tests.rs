@@ -1,6 +1,7 @@
-use super::sfnt::table_checksum;
+use super::glyf::composite_glyph_closure;
+use super::sfnt::{read_u32, sfnt_search_params, table_checksum};
 use super::subset_font;
-use crate::font::{EmbeddedFontMetrics, FontData};
+use crate::font::{EmbeddedFontMetrics, FontData, FontError};
 use skrifa::raw::TableProvider;
 use skrifa::{GlyphId, MetadataProvider};
 use std::collections::BTreeSet;
@@ -12,6 +13,70 @@ fn regular() -> FontData {
 
 fn chars(s: &str) -> BTreeSet<char> {
     s.chars().collect()
+}
+
+/// Position of `tag`'s 16-byte record in the sfnt table directory.
+fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
+    (12..font.len()).step_by(16).find(|&pos| font[pos..pos + 4] == *tag).unwrap()
+}
+
+#[test]
+fn search_params_are_correct_for_every_count() {
+    assert_eq!(sfnt_search_params(0, 16), (16, 0, 0u16.wrapping_sub(16)));
+    for count in 1..=u16::MAX {
+        let (search_range, entry_selector, range_shift) = sfnt_search_params(count, 1);
+        assert_eq!(search_range, 1 << entry_selector);
+        assert!(search_range <= count && count - search_range < search_range, "count {count}");
+        assert_eq!(range_shift, count - search_range);
+    }
+}
+
+#[test]
+fn hmtx_shorter_than_its_metric_count_is_an_error_not_a_panic() {
+    let mut bytes = regular().bytes().to_vec();
+    let record = table_record(&bytes, b"hmtx");
+    for len in [0u32, 2, 4, 6] {
+        bytes[record + 12..record + 16].copy_from_slice(&len.to_be_bytes());
+        let font = FontData::load(bytes.clone()).unwrap();
+        assert_eq!(
+            subset_font(&font, &chars("H")).err(),
+            Some(FontError::MalformedFont),
+            "hmtx length {len}"
+        );
+    }
+}
+
+#[test]
+fn glyphs_beyond_the_metric_count_share_the_last_advance() {
+    let mut bytes = regular().bytes().to_vec();
+    let hhea = read_u32(&bytes, table_record(&bytes, b"hhea") + 8) as usize;
+    bytes[hhea + 34..hhea + 36].copy_from_slice(&1u16.to_be_bytes());
+    let subset = subset_font(&FontData::load(bytes).unwrap(), &chars("Hi")).unwrap();
+    assert!(subset.num_glyphs > 2);
+    assert!(subset.widths_1000.iter().all(|&width| width == subset.widths_1000[0]));
+}
+
+#[test]
+fn zero_units_per_em_is_an_error_not_an_infinite_metric() {
+    let mut bytes = regular().bytes().to_vec();
+    let head = read_u32(&bytes, table_record(&bytes, b"head") + 8) as usize;
+    bytes[head + 18..head + 20].copy_from_slice(&0u16.to_be_bytes());
+    let font = FontData::load(bytes).unwrap();
+    assert_eq!(EmbeddedFontMetrics::from_font_data(&font).err(), Some(FontError::MalformedFont));
+    assert_eq!(subset_font(&font, &chars("H")).err(), Some(FontError::MalformedFont));
+}
+
+#[test]
+fn overlapping_glyphs_are_an_error_not_a_huge_subset() {
+    // One composite glyph referencing glyphs 0 and 2; `loca` jumps back so
+    // that both cover the whole `glyf` table.
+    let mut glyf = vec![0u8; 10];
+    glyf[..2].copy_from_slice(&(-1i16).to_be_bytes());
+    glyf.extend_from_slice(&[0x00, 0x22, 0, 0, 0, 0]); // MORE_COMPONENTS, glyph 0
+    glyf.extend_from_slice(&[0x00, 0x02, 0, 2, 0, 0]); // last component, glyph 2
+    let len = u32::try_from(glyf.len()).unwrap();
+    let result = composite_glyph_closure(BTreeSet::from([0]), &[0, len, 0, len], &glyf);
+    assert_eq!(result, Err(FontError::MalformedFont));
 }
 
 #[test]

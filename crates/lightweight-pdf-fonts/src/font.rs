@@ -45,12 +45,16 @@ pub(crate) fn require_table<T>(table: Result<T, skrifa::raw::ReadError>) -> Resu
 }
 
 /// Resolves the `head` and `hhea` tables together, via `require_table`.
+/// Rejects `unitsPerEm == 0`, which every metric is divided by.
 /// Shared by `EmbeddedFontMetrics::from_font_data` and `subset::subset_font`,
 /// which both need exactly this pair (`subset_font` additionally resolves
 /// `maxp` on its own, since `from_font_data` doesn't need it).
 pub(crate) fn require_head_hhea<'a>(font: &FontRef<'a>) -> Result<(Head<'a>, Hhea<'a>), FontError> {
     let head = require_table(font.head())?;
     let hhea = require_table(font.hhea())?;
+    if head.units_per_em() == 0 {
+        return Err(FontError::MalformedFont);
+    }
     Ok((head, hhea))
 }
 

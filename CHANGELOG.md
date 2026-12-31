@@ -24,6 +24,7 @@ crates.io; all workspace crates share one version.
 
 - **Bookmarks:** the title of a heading that wraps no longer contains hyphens or spaces from its line breaks.
 - **Fonts:** a font key with spaces or other special characters no longer produces a broken PDF.
+- **Fonts:** a damaged font file (truncated `hmtx`, `unitsPerEm` of 0, overlapping glyphs) is reported as `MalformedFont` instead of crashing, producing a broken PDF or using excessive memory.
 - **Fonts:** a `FontRegistry` without `sans-regular` no longer crashes; text that uses a missing font is reported as `MissingFont`.
 - **Headers and footers:** a short text taller than its band shows the lines that fit instead of disappearing.
 - **JavaScript:** concurrent first calls of `render()` and the other functions all succeed, and a failed load of the WASM module can be retried.
